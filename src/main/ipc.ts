@@ -12,6 +12,7 @@ import {
   moveFileOrFolder,
   copyFile,
   readDirectoryTree,
+  readDirectoryLevel,
   createDir,
   checkIfDirExist
 } from './local'
@@ -54,9 +55,9 @@ export const initIpcMain = () => {
   })
 
   // 新版文件树操作
-  ipcMain.handle('read-directory-tree', async (_, { workspaceDir }) => {
+  ipcMain.handle('read-directory-tree', async (_, { workspaceDir, shallow }) => {
     const targetDir = workspaceDir || defaultAppDir;
-    return readDirectoryTree(targetDir);
+    return shallow ? readDirectoryLevel(targetDir) : readDirectoryTree(targetDir);
   })
 
   // 选择工作区文件夹
@@ -100,9 +101,7 @@ export const initIpcMain = () => {
   })
 
   ipcMain.handle('read-file', async (_, { filePath }) => {
-    const dirName = path.dirname(filePath);
-    const fileName = path.basename(filePath);
-    return getFileContent(dirName, fileName);
+    return fs.readFile(filePath, 'utf8');
   })
 
   ipcMain.handle('read-image-as-base64', async (_, { filePath }) => {

@@ -7,12 +7,14 @@ import { useStore, useWorkspaceStore } from '@renderer/stores'
 import { useWorkbenchStore } from '@renderer/stores/workbench'
 import { APP_DISPLAY_NAME } from '../../shared/brand'
 import { markAppReady } from './utils/boot'
+import { useDocument } from '@renderer/composables/useDocument'
 import { useOpenWith } from '@renderer/composables/useOpenWith'
 
 const store = useStore()
 const workspaceStore = useWorkspaceStore()
 const wb = useWorkbenchStore()
 const openWith = useOpenWith()
+const doc = useDocument()
 
 // 编辑器主题（GitHub / Newsprint / Night，可跟随系统深色模式）作用于整个应用，欢迎页也一样
 watch(() => wb.effectiveTheme, (theme) => {
@@ -36,6 +38,10 @@ const handleMessageAction = (action: string, payload: any) => {
     case 'command':
       emitter.emit('command', payload);
       break;
+    case 'open-document-link':
+      if (typeof payload === 'string')
+        emitter.emit(action, payload)
+      break
     case 'new-file':
     case 'about':
     case 'settings':
@@ -56,7 +62,7 @@ const handleMessageAction = (action: string, payload: any) => {
         openWith.openExternalFile(payload);
       break;
     case 'close-workspace':
-      workspaceStore.closeCurrentWorkspace();
+      void doc.changeWorkspace(null)
       break;
     default:
       break;

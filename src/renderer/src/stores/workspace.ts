@@ -97,14 +97,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   // 打开已有工作空间
-  const openExistingWorkspace = async (path: string, name?: string) => {
+  const findOrAddWorkspace = async (path: string, name?: string) => {
     console.log('[Workspace] Opening existing workspace:', path)
     
     // 检查路径是否已存在
     const existing = state.workspaces.find(w => w.path === path)
     if (existing) {
-      console.log('[Workspace] Workspace already exists, setting as current:', existing.id)
-      return setCurrentWorkspace(existing.id)
+      return existing
     }
 
     // 通过 IPC 验证工作空间
@@ -131,9 +130,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     state.workspaces.push(workspace)
     saveState()
-    console.log('[Workspace] Workspace added to state, setting as current')
-    
-    return setCurrentWorkspace(workspace.id)
+    return workspace
+  }
+
+  const openExistingWorkspace = async (path: string, name?: string) => {
+    const workspace = await findOrAddWorkspace(path, name)
+    return workspace ? setCurrentWorkspace(workspace.id) : null
   }
 
   // 设置当前工作空间
@@ -275,6 +277,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     // Actions
     createWorkspace,
     openExistingWorkspace,
+    findOrAddWorkspace,
     setCurrentWorkspace,
     closeCurrentWorkspace,
     renameWorkspace,

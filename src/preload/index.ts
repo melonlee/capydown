@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { EditorContext } from '../shared/context-menu'
 
 // 注意：本预加载脚本运行在 sandbox 中，只能使用 contextBridge / ipcRenderer。
 // 不再暴露 @electron-toolkit/preload 的通用 ipcRenderer（它允许渲染进程调用任意通道）。
@@ -23,7 +24,7 @@ const api = {
   importPost: () => ipcRenderer.invoke('import-post'),
 
   // 新版文件树 API
-  readDirectoryTree: (workspaceDir?: string) => ipcRenderer.invoke('read-directory-tree', { workspaceDir }),
+  readDirectoryTree: (workspaceDir?: string, shallow = false) => ipcRenderer.invoke('read-directory-tree', { workspaceDir, shallow }),
   selectWorkspaceFolder: () => ipcRenderer.invoke('select-workspace-folder'),
   createFolder: (parentPath: string, folderName: string) => 
     ipcRenderer.invoke('create-folder', { parentPath, folderName }),
@@ -70,9 +71,10 @@ const api = {
   updateMenuState: (state: Record<string, unknown>) =>
     ipcRenderer.send('menu:update-state', state),
   /** 编辑区右键菜单：只上报上下文，菜单由主进程用共享命令表生成 */
-  showEditorContextMenu: (ctx: { hasSelection: boolean, linkUrl: string | null, imageUrl: string | null }) =>
+  showEditorContextMenu: (ctx: EditorContext) =>
     ipcRenderer.invoke('editor:context-menu', {
       hasSelection: ctx.hasSelection === true,
+      tableActions: Array.isArray(ctx.tableActions) ? ctx.tableActions : undefined,
       linkUrl: typeof ctx.linkUrl === 'string' ? ctx.linkUrl : null,
       imageUrl: typeof ctx.imageUrl === 'string' ? ctx.imageUrl : null,
     }),

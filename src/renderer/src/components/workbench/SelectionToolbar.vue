@@ -6,6 +6,7 @@
  */
 import type { ViewUpdate } from '@codemirror/view'
 import type { MarkdownEditor } from '@renderer/editor'
+import { tableContext } from '@renderer/editor/table-commands'
 import { activeFormats, computeToolbarPosition, type ToolbarCommand } from '@renderer/editor/affordances'
 import { Bold, Code, Heading1, Heading2, Heading3, Italic, Link2, Strikethrough, TextQuote } from 'lucide-vue-next'
 import { acceleratorFor, COMMAND_MAP, formatAccelerator } from '../../../../shared/commands'
@@ -66,7 +67,8 @@ function canShow() {
   if (!v || !props.container)
     return false
   const toolbarFocused = !!root.value && root.value.contains(document.activeElement)
-  return (v.hasFocus || toolbarFocused) && !composing && !v.composing && !pointerDown && !v.state.selection.main.empty
+  return (v.hasFocus || toolbarFocused) && !composing && !v.composing && !pointerDown
+    && !v.state.selection.main.empty && !tableContext(v.state)?.selectedTable
 }
 
 function measure() {

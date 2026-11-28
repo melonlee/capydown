@@ -1,5 +1,5 @@
 import { BrowserWindow, clipboard, ipcMain, Menu, type MenuItemConstructorOptions, shell, type WebContents } from 'electron'
-import { buildEditorContextMenuTemplate, type ContextMenuItem, type EditorContext, sanitizeEditorContext } from '../shared/context-menu'
+import { buildEditorContextMenuTemplate, type ContextMenuItem, type EditorContext, isWorkspaceHref, sanitizeEditorContext } from '../shared/context-menu'
 import { isSafeExternalUrl } from './security'
 
 /**
@@ -42,6 +42,8 @@ function toElectron(items: ContextMenuItem[], ctx: EditorContext, target: WebCon
       click: () => {
         if (item.action === 'openLink' && ctx.linkUrl && isSafeExternalUrl(ctx.linkUrl))
           shell.openExternal(ctx.linkUrl)
+        else if (item.action === 'openLink' && ctx.linkUrl && isWorkspaceHref(ctx.linkUrl) && !target.isDestroyed())
+          target.send('message-to-renderer', { action: 'open-document-link', payload: ctx.linkUrl })
         else if (item.action === 'copyLink' && ctx.linkUrl)
           clipboard.writeText(ctx.linkUrl)
         else if (item.action === 'copyImageUrl' && ctx.imageUrl)

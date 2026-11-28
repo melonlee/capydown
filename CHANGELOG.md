@@ -2,6 +2,13 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-11-28
+
+- 在 Markdown 表格中直接输入和修改带格式的文字。用 Tab 和 Shift+Tab 换格，打开标题栏或右键的「表格」菜单可增删、移动行列，也可以选中、移动或删除整张表格。结构操作可撤销。
+- 编辑区支持 Markdown 中常见的 HTML 写法，包括居中段落、粗体、链接和图片。点击 HTML 块可编辑源码，按 Esc 恢复预览。按住 ⌘（Windows / Linux 用 Ctrl）点击链接可跳到标题或打开工作区内的文档。
+- 工作区先加载顶层目录，展开文件夹时再读取子项。快速连续切换时以最后一次选择为准，离开当前文档前会保存修改。
+- 启动页和项目介绍换上新标语「把一瞬，写成很久。」。
+
 ## [0.5.0] - 2026-11-03
 
 ### 新标志：盘成大写 C 的卡皮巴拉
@@ -186,7 +193,10 @@ LazyBox · 懒排 改名为 **懒得排 · Slothdown**，换上一只黑白树�
 - 图床上传：GitHub、阿里云 OSS、腾讯云 COS、七牛云、MinIO、Cloudflare R2 等
 - 一键复制为公众号格式或 HTML，导出 Markdown / HTML
 
-[0.4.0]: https://github.com/melonlee/capydown/compare/v0.3.1...HEAD
+[0.6.0]: https://github.com/melonlee/capydown/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/melonlee/capydown/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/melonlee/capydown/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/melonlee/capydown/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/melonlee/capydown/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/melonlee/capydown/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/melonlee/capydown/compare/v0.1.0...v0.2.0

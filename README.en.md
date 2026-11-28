@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/brand/banner.png" alt="Capydown — write with Typora-like calm, format for WeChat in one click." width="100%">
+<img src="docs/assets/brand/banner.png" alt="Capydown — A moment, kept in words." width="100%">
 
-<p><b>Capydown</b> is a desktop Markdown editor for WeChat Official Account (公众号) writers:<br>write with Typora-like calm, format for 公众号 in one click, and let AI proofread before you publish.</p>
+<p><b>A moment, kept in words.</b></p>
+
+<p>A desktop Markdown editor for WeChat Official Account writers. Keep your drafts in your own folders, from the first line to the finished article. When it’s ready, copy it to WeChat or export a PDF or Word document.</p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/melonlee/capydown/ci.yml?style=flat-square&label=CI&color=111111)](https://github.com/melonlee/capydown/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/melonlee/capydown?style=flat-square&color=111111)](https://github.com/melonlee/capydown/releases)
@@ -15,11 +17,6 @@
 
 > [!NOTE]
 > **Formerly LazyBox / Slothdown.** Renamed to Capydown in v0.4.0. Existing users just install the new version: on first launch the preferences, AI settings and workspace list of your previous version (Slothdown, or the older LazyBox) are copied over automatically (the old data is left untouched), and your articles stay in your own folders.
-
-**About the name**
-
-- **Capydown** — Capybara + Markdown. Capybaras are famous for staying calm about everything, which is exactly the mood for focused writing.
-- Slogan: **Stay calm and write. Capydown does the formatting.** (Chinese: 淡定地写，排版交给卡皮巴拉。)
 
 <img src="docs/assets/screenshots/01-writing.png" alt="Capydown writing view with live preview" width="100%">
 
@@ -44,11 +41,11 @@ Get the latest build from **[GitHub Releases](https://github.com/melonlee/capydo
 
 ## Why
 
-公众号 writers want two things: a quiet, Typora-style place to write, and formatting that is done in one click. In practice they write in one app, format in a web tool, and paste into the WeChat backend.
+Getting a draft into WeChat often takes three tools. You write in a local editor, format the article on a website and paste it into WeChat, only to find a paragraph that still needs work.
 
 And once an article is published, WeChat lets you change **at most 20 characters** of the body. A typo that ships stays shipped.
 
-So Capydown does three things: writing that feels close to Typora, 公众号 formatting tucked into one panel, and an AI proofread right before you hit publish. The interface is strictly black and white — colour is left to your article.
+In Capydown, your folders sit beside the draft. Open the WeChat preview to see how a change looks as you write, review any typos the AI flags, then copy the formatted article into WeChat.
 
 <img src="docs/assets/brand/workflow.png" alt="Write → proofread → format → copy to 公众号 / export PDF · Word" width="100%">
 
@@ -56,7 +53,9 @@ So Capydown does three things: writing that feels close to Typora, 公众号 for
 
 <img src="docs/assets/screenshots/02-outline.png" alt="Outline sidebar" width="100%">
 
-- **Live preview** on CodeMirror 6: Markdown renders as you type; markers like `#` and `**` appear only where the cursor is
+- **Live preview** lets you edit bold text, links and inline code in place. Switch to source mode to see the complete Markdown.
+- **Tables** support direct cell editing. Press `Tab` to move between cells. The Table menu in the title bar or context menu lets you insert, delete or move rows and columns, or select, move and delete a whole table.
+- **HTML preview** renders common README elements such as centered paragraphs, bold text, links and images. Use source mode to edit the tags and attributes.
 - **Byte-exact files**: open, don't edit, close, and the file is unchanged — line endings, indentation and table alignment are never reformatted
 - **Source mode** `⌘/`, **Files / Outline sidebar** `⇧⌘L`, **Focus mode** `F8`, **Typewriter mode** `F9`
 - **Quick open** `⌘P` and a **command palette** `⇧⌘P` covering every menu command
@@ -149,7 +148,7 @@ AI does exactly two things, both right before publishing. It is off until you br
 ## Local first
 
 - Articles are plain `.md` files on your disk; any folder can be a workspace. No account, no cloud sync
-- Images live in `assets/` beside the document, so the folder works in Git, cloud drives, Typora or Obsidian
+- Images live in `assets/` beside the document, so you can keep the folder in Git, sync it to a cloud drive, or open it in another Markdown editor
 - AI requests go straight from your computer to the provider you chose; keys are stored only in the local app config
 - No analytics or tracking
 
@@ -167,12 +166,10 @@ AI does exactly two things, both right before publishing. It is off until you br
 | Inline code | `⌘E` | Link | `⌥⌘K` |
 | Copy to 公众号 | `⇧⌘C` | Preferences | `⌘,` |
 
-## Known gaps
+## Current limitations
 
-Capydown is Typora-style, not Typora:
-
-- Tables are edited as Markdown source when the cursor enters them
-- Math and HTML blocks are shown as source, not rendered
+- To change table column alignment, edit the delimiter row in source mode.
+- Math expressions appear as source in the editor
 - Pasting rich text from the web inserts plain text
 - The 公众号 preview follows the editor's scroll, not the other way round
 - Publishing is via clipboard; saving straight to the 公众号 draft box is not implemented yet
@@ -182,8 +179,6 @@ Capydown is Typora-style, not Typora:
 
 **I use Slothdown or LazyBox — what do I need to do?** Nothing. Both are Capydown's old names. On first launch the new version copies the preferences, AI settings and workspace list of your most recent old version (Slothdown first, otherwise LazyBox) into its new profile (the old one is kept). Your articles live in your own folders and are unaffected, and the default workspace keeps its old folder. Once everything looks right you can delete the old `Slothdown.app` / `LazyBox.app`.
 
-**Is this affiliated with Typora?** No. Capydown is an independent open-source project that uses Typora as its reference for the writing experience.
-
 **Images disappear after pasting into WeChat?** WeChat cannot read files on your computer. Re-upload them in the backend, or configure an image host (GitHub, Aliyun OSS, Tencent COS, Qiniu, MinIO, Cloudflare R2 …) so new images are uploaded on paste.
 
 **Do I need AI?** No. Writing, formatting, copying and PDF / Word export work without it.
@@ -192,7 +187,7 @@ Capydown is Typora-style, not Typora:
 
 ## Roadmap
 
-Next up: visual table editing, saving to the 公众号 draft box (AppID / AppSecret), math rendering, paste-from-web as Markdown, macOS signing and notarization, Windows / Linux QA. See [docs/ROADMAP.md](./docs/ROADMAP.md).
+Planned work includes table column alignment controls, saving to the 公众号 draft box (AppID / AppSecret), math rendering, paste-from-web as Markdown, macOS signing and notarization, Windows / Linux QA. See [docs/ROADMAP.md](./docs/ROADMAP.md).
 
 ## Development
 

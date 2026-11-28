@@ -7,8 +7,8 @@ import { addPrefix, css2json, customCssWithTemplate, customizeTheme, downloadMD,
 import type { MarkdownEditor } from '@renderer/editor'
 import { initRenderer } from '@renderer/utils/renderer'
 import CodeMirror from 'codemirror'
-import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import mermaid from 'mermaid'
 
 // 导出其他 stores
 export { useWorkspaceStore } from './workspace'
@@ -122,10 +122,14 @@ export const useStore = defineStore(`store`, () => {
   })
 
   // 格式化文档（结果写回编辑器，由自动保存写入当前文件）
-  const formatContent = () => {
-    formatDoc((editor.value!).getValue()).then((doc) => {
-      toRaw(editor.value!).setValue(doc)
-    })
+  const formatContent = async (): Promise<void> => {
+    const current = editor.value
+    if (!current)
+      return
+    const original = current.view.state.doc
+    const formatted = await formatDoc(current.getValue())
+    if (editor.value === current && current.view.state.doc === original)
+      current.setValue(formatted)
   }
 
   // 切换 highlight.js 代码主题
@@ -133,7 +137,8 @@ export const useStore = defineStore(`store`, () => {
     const cssUrl = codeBlockTheme.value
     const el = document.querySelector(`#hljs`)
     if (el) {
-      el.setAttribute(`href`, cssUrl)
+      if (el.getAttribute(`href`) !== cssUrl)
+        el.setAttribute(`href`, cssUrl)
     }
     else {
       const link = document.createElement(`link`)
@@ -210,9 +215,10 @@ export const useStore = defineStore(`store`, () => {
   })
 
   const readingTime = ref<ReadTimeResults | null>(null)
+  let diagramsReady = Promise.resolve()
 
   // 更新编辑器
-  const editorRefresh = () => {
+  const editorRefresh = async (): Promise<void> => {
     if (!editor.value)
       return
     codeThemeChange()
@@ -220,7 +226,7 @@ export const useStore = defineStore(`store`, () => {
 
     const { markdownContent, readingTime: readingTimeResult } = renderer.parseFrontMatterAndContent(editor.value!.getValue())
     readingTime.value = readingTimeResult
-    let outputTemp = marked.parse(markdownContent) as string
+    let outputTemp = renderer.parse(markdownContent)
     outputTemp = DOMPurify.sanitize(outputTemp)
 
     // 阅读时间及字数统计
@@ -259,6 +265,15 @@ export const useStore = defineStore(`store`, () => {
     `
 
     output.value = renderer.createContainer(outputTemp)
+    await nextTick()
+    if (outputTemp.includes('class="mermaid"')) {
+      diagramsReady = diagramsReady.then(async () => {
+        const nodes = document.querySelectorAll<HTMLElement>('#output pre.mermaid:not([data-processed])')
+        if (nodes.length)
+          await mermaid.run({ nodes, suppressErrors: true })
+      }).catch(error => console.error('公众号图表渲染失败', error))
+      await diagramsReady
+    }
   }
 
   // 更新 CSS
@@ -423,9 +438,18 @@ export const useStore = defineStore(`store`, () => {
   })
 
   // 导出编辑器内容为 HTML，并且下载到本地
-  const exportEditorContent2HTML = () => {
-    exportHTML(primaryColor.value)
-    document.querySelector(`#output`)!.innerHTML = output.value
+  const exportEditorContent2HTML = async (): Promise<void> => {
+    await editorRefresh()
+    const preview = document.querySelector('#output')
+    if (!preview)
+      return
+    const original = preview.innerHTML
+    try {
+      exportHTML(primaryColor.value)
+    }
+    finally {
+      preview.innerHTML = original
+    }
   }
 
   // 导出编辑器内容到本地

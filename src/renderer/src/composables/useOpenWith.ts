@@ -8,16 +8,6 @@ import { useStore, useWorkspaceStore } from '@renderer/stores'
 import { useFileTreeStore } from '@renderer/stores/fileTree'
 import { useWorkbenchStore } from '@renderer/stores/workbench'
 
-async function waitFor(check: () => boolean, timeout = 10000): Promise<boolean> {
-  const start = Date.now()
-  while (!check()) {
-    if (Date.now() - start > timeout)
-      return false
-    await new Promise(r => setTimeout(r, 80))
-  }
-  return true
-}
-
 export function useOpenWith(): { openExternalFile: (file: string) => Promise<void>, takePending: () => Promise<void> } {
   const store = useStore()
   const workspace = useWorkspaceStore()
@@ -28,28 +18,26 @@ export function useOpenWith(): { openExternalFile: (file: string) => Promise<voi
   let queue = Promise.resolve()
 
   async function open(file: string): Promise<void> {
+    const previous = workspace.currentWorkspaceId
     const target = await window.$api.resolveOpenTarget(file, workspace.currentWorkspace?.path ?? null)
+    if (workspace.currentWorkspaceId !== previous) return
     if (!target) {
       toast.error(`无法打开：${file}`)
       return
     }
     if (target.switchWorkspace) {
       // 先把当前文档未保存的修改写回，再切换工作区；新工作区载入后优先打开这个文件
-      await doc.flushSave().catch(() => {})
+      const ws = await workspace.findOrAddWorkspace(target.workspace)
+      if (!ws || workspace.currentWorkspaceId !== previous) return
       localStorage.setItem(`lb-last-file:${target.workspace}`, target.file)
-      const ws = await workspace.openExistingWorkspace(target.workspace)
-      if (!ws)
-        return
+      await doc.changeWorkspace(ws.id)
     }
-    const found = await waitFor(() => !!store.editor
-      && fileTree.currentWorkspacePath === target.workspace
-      && !!fileTree.findNodeByPath(fileTree.fileTree, target.file))
-    if (!found) {
-      toast.error(`没有在工作区里找到 ${target.file.split(/[\\/]/).pop()}`)
+    await fileTree.rootNodes()
+    await nextTick()
+    if (fileTree.currentWorkspacePath !== target.workspace || !store.editor || wb.docPath === target.file)
       return
-    }
-    if (wb.docPath !== target.file)
-      await doc.openPath(target.file)
+    if (!await doc.openPath(target.file) && fileTree.currentWorkspacePath === target.workspace)
+      toast.error(`未能打开 ${target.file.split(/[\\/]/).pop()}`)
   }
 
   /** 依次处理，避免同时打开多个文件时互相打断 */

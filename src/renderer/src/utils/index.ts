@@ -1,3 +1,4 @@
+import { escapeCellText } from '../editor/markdown-utils'
 import type { Block, ExtendedProperties, Inline, Theme } from '@renderer/types'
 
 import type { PropertiesHyphen } from 'csstype'
@@ -280,10 +281,10 @@ export function createTable({ data, rows, cols }: { data: { [k: string]: string 
   let table = ``
   for (let i = 0; i < rows + 2; ++i) {
     table += `| `
-    const currRow = []
+    const currRow: string[] = []
     for (let j = 0; j < cols; ++j) {
       const rowIdx = i > 1 ? i - 1 : i
-      currRow.push(i === 1 ? `---` : data[`k_${rowIdx}_${j}`] || `     `)
+      currRow.push(i === 1 ? `---` : escapeCellText(data[`k_${rowIdx}_${j}`] || ''))
     }
     table += currRow.join(` | `)
     table += ` |\n`

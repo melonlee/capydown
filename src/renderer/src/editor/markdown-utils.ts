@@ -211,3 +211,10 @@ export function fuzzyScore(query: string, target: string): number {
   }
   return score - t.length * 0.1
 }
+
+export function escapeCellText(value: string, preceding = ''): string {
+  // A pipe is structural after an even number of backslashes. Preserve existing GFM escapes.
+  const prefix = preceding.match(/\\+$/)?.[0] ?? ''
+  const escaped = (prefix + value).replace(/(\\*)\|/g, (match, slashes: string) => slashes.length % 2 ? match : `\\${match}`)
+  return escaped.slice(prefix.length).replace(/\r\n?|\n/g, '<br>')
+}

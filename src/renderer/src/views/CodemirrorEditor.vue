@@ -27,16 +27,18 @@ import { bindProofreadEditor, useProofread } from '@renderer/composables/useProo
 import { registerWeChatHtmlProvider, useWeChatCopy } from '@renderer/composables/useWeChatCopy'
 import { computeTextStats, extractOutline, type FormatCommand, MarkdownEditor } from '@renderer/editor'
 import { activeOutlineIndex } from '@renderer/editor/markdown-utils'
+import { documentAnchorLine, resolveDocumentLink } from '@renderer/editor/document-links'
+import { runTableCommand, tableContext } from '@renderer/editor/table-commands'
+import { tableActionFor, type TableAvailability, type TableCommand } from '../../../shared/table-actions'
 import { useDisplayStore, useStore, useWorkspaceStore } from '@renderer/stores'
 import { useFileTreeStore } from '@renderer/stores/fileTree'
 import { useWorkbenchStore } from '@renderer/stores/workbench'
-import { checkImage, formatDoc, toBase64 } from '@renderer/utils'
+import { checkImage, toBase64 } from '@renderer/utils'
 import emitter from '@renderer/utils/event'
 import fileApi from '@renderer/utils/file'
 import { loadLocalImage } from '@renderer/utils/local-image'
 import { buildPrintHtml } from '@renderer/utils/export-document'
 import DOMPurify from 'dompurify'
-import { Marked } from 'marked'
 import mermaid from 'mermaid'
 import * as path from 'path-browserify'
 import { APP_DISPLAY_NAME } from '../../../shared/brand'
@@ -60,18 +62,49 @@ const insertMenu = ref<InstanceType<typeof InsertMenu>>()
 const editorRef = shallowRef<MarkdownEditor | null>(null)
 const wechatPanel = ref<InstanceType<typeof WeChatPanel>>()
 let editor: MarkdownEditor | null = null
+const tableActions = shallowRef<TableAvailability | null>(null)
+
+function updateTableActions(): void {
+  tableActions.value = editor && store.currentFileType === 'markdown' && !wb.sourceMode
+    ? tableContext(editor.view.state)?.can ?? null
+    : null
+}
 
 // ------------------------------------------------------------------ 编辑器里的图片 / 表格 / mermaid
 
 function resolveImage(src: string): string | Promise<string> {
-  // 载入文件时 wb.docPath 要等内容进入编辑器后才更新，而 store.currentFilePath 在读取前就已设置
   const docFile = store.currentFilePath || wb.docPath
   return loadLocalImage(src, docFile ? path.dirname(docFile) : fileTree.currentWorkspacePath)
 }
 
-const tableMarked = new Marked({ gfm: true })
-function renderMarkdown(src: string) {
-  return DOMPurify.sanitize(tableMarked.parse(src, { async: false }) as string)
+async function openEditorLink(href: string): Promise<void> {
+  if (/^(https?:|mailto:)/i.test(href)) {
+    window.open(href, '_blank', 'noopener')
+    return
+  }
+  const origin = wb.docPath
+  const target = resolveDocumentLink(href, origin, fileTree.currentWorkspacePath)
+  if (!target) {
+    toast.info('无法在当前工作区打开这个链接')
+    return
+  }
+  if (target.path !== origin && !await doc.openPath(target.path, true)) {
+    if (wb.docPath === origin)
+      toast.info('未找到链接指向的文件或文件夹')
+    return
+  }
+  if (target.fragment && editor && wb.docPath === target.path) {
+    const line = documentAnchorLine(editor.view.state, target.fragment)
+    if (line !== undefined)
+      editor.scrollToLine(line)
+    else
+      toast.info(`未找到锚点 #${target.fragment}`)
+  }
+}
+
+function onDocumentLink(href: unknown) {
+  if (typeof href === 'string')
+    void openEditorLink(href)
 }
 
 let mermaidSeq = 0
@@ -107,7 +140,8 @@ async function renderMermaid(code: string) {
 const refreshAll = useDebounceFn(() => {
   if (!editor)
     return
-  store.editorRefresh()
+  if (wb.wechatOpen)
+    store.editorRefresh()
   const text = editor.getValue()
   wb.stats = computeTextStats(text)
   wb.outline = extractOutline(text)
@@ -127,6 +161,7 @@ function onSelectionChange() {
   selectionFrame = requestAnimationFrame(() => {
     if (!editor)
       return
+    updateTableActions()
     const sel = editor.somethingSelected() ? editor.getSelection() : ''
     wb.selectionStats = sel ? computeTextStats(sel) : null
     updateActiveHeading('cursor')
@@ -149,6 +184,7 @@ function onScroll() {
 }
 
 watch(loadedTick, async () => {
+  updateTableActions()
   await nextTick()
   refreshAll()
 })
@@ -334,7 +370,10 @@ function openPalette(mode: PaletteMode) {
 }
 
 const paletteCommands = computed<PaletteItem[]>(() => APP_COMMANDS
-  .filter(c => c.palette !== false)
+  .filter((c) => {
+    const table = tableActionFor(c.id)
+    return c.palette !== false && (!table || tableActions.value?.[table])
+  })
   .map(c => ({
     id: c.id,
     label: c.label,
@@ -429,12 +468,6 @@ async function exportDocument(format: 'pdf' | 'docx') {
   }
 }
 
-function formatDocument() {
-  if (!editor)
-    return
-  formatDoc(editor.getValue()).then(text => editor?.setValue(text))
-}
-
 const FORMAT_COMMANDS: Record<string, FormatCommand> = {
   'para.h1': 'h1',
   'para.h2': 'h2',
@@ -458,6 +491,12 @@ const FORMAT_COMMANDS: Record<string, FormatCommand> = {
 }
 
 function runCommand(id: string) {
+  const table = tableActionFor(id)
+  if (table) {
+    if (editor && store.currentFileType === 'markdown' && !wb.sourceMode)
+      runTableCommand(editor.view, table)
+    return
+  }
   const fmt = FORMAT_COMMANDS[id]
   if (fmt) {
     if (editor && store.currentFileType !== 'image' && store.currentFileType !== 'pdf')
@@ -478,14 +517,14 @@ function runCommand(id: string) {
     case 'file.exportPdf': exportDocument('pdf'); break
     case 'file.exportDocx': exportDocument('docx'); break
     case 'file.closeWorkspace':
-      doc.flushSave().then(() => workspace.closeCurrentWorkspace())
+      void doc.changeWorkspace(null)
       break
     case 'app.settings': store.isOpenRightSlider = !store.isOpenRightSlider; break
 
     case 'edit.undo': editor?.undo(); break
     case 'edit.redo': editor?.redo(); break
     case 'edit.find': editor?.openSearch(); break
-    case 'edit.format': formatDocument(); break
+    case 'edit.format': store.formatContent(); break
 
     case 'para.table': display.toggleShowInsertFormDialog(true); break
     case 'fmt.uploadImage': display.toggleShowUploadImgDialog(true); break
@@ -572,7 +611,10 @@ function onMenuCommand(id: unknown) {
 
 // ------------------------------------------------------------------ 状态同步
 
-watch(() => wb.sourceMode, on => editor?.setSourceMode(on))
+watch(() => wb.sourceMode, (on) => {
+  editor?.setSourceMode(on)
+  updateTableActions()
+})
 watch(() => wb.focusMode, on => editor?.setFocusMode(on))
 watch(() => wb.typewriterMode, on => editor?.setTypewriterMode(on))
 
@@ -598,21 +640,17 @@ watch(() => display.isShowCssEditor, (open) => {
 // 打开公众号预览时立刻同步一次滚动位置
 watch(() => wb.wechatOpen, async (open) => {
   if (open) {
-    await nextTick()
+    await store.editorRefresh()
     setTimeout(onScroll, 260)
   }
 })
 
-// 工作区文件树加载完成后打开上次的文件
-let initialOpened = false
-watch(() => fileTree.fileTree, async (tree) => {
-  if (!initialOpened && tree.length && editor) {
-    initialOpened = true
-    if (!wb.docPath)
-      await doc.openInitial().catch(() => {})
-    markAppReady()
-  }
-}, { immediate: true })
+// 新工作区先清除旧文档；根目录和编辑器就绪后恢复该工作区的文档。
+watch(() => fileTree.currentWorkspacePath, () => doc.resetDocument(), { flush: 'sync' })
+watch([editorRef, () => fileTree.readyWorkspace], ([ed, workspacePath]) => {
+  if (ed && workspacePath)
+    void doc.openInitial().finally(markAppReady)
+})
 
 // 侧边栏拖拽调宽
 const resizing = ref(false)
@@ -636,17 +674,23 @@ function startResize(e: MouseEvent) {
 
 const imageBase64 = ref('')
 const pdfBase64 = ref('')
-watch([() => store.currentFilePath, () => store.currentFileType], async ([p, type]) => {
+watch([() => store.currentFilePath, () => store.currentFileType], async ([p, type], _, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
   imageBase64.value = ''
   pdfBase64.value = ''
   try {
-    if (type === 'image' && p)
-      imageBase64.value = await window.$api.readImageAsBase64(p)
-    else if (type === 'pdf' && p)
-      pdfBase64.value = await window.$api.readPdfAsBase64(p)
+    if (type === 'image' && p) {
+      const data = await window.$api.readImageAsBase64(p)
+      if (current) imageBase64.value = data
+    }
+    else if (type === 'pdf' && p) {
+      const data = await window.$api.readPdfAsBase64(p)
+      if (current) pdfBase64.value = data
+    }
   }
   catch (error: any) {
-    toast.error(`无法加载文件：${error?.message || '未知错误'}`)
+    if (current) toast.error(`无法加载文件：${error?.message || '未知错误'}`)
   }
 }, { immediate: true })
 
@@ -661,7 +705,7 @@ const isTextView = computed(() => store.currentFileType !== 'image' && store.cur
 onMounted(() => {
   editor = new MarkdownEditor({
     parent: editorHost.value!,
-    preview: { resolveImage, renderMarkdown, renderMermaid },
+    preview: { resolveImage, renderMermaid },
     onDocChange: () => {
       doc.markDirty()
       refreshAll()
@@ -670,8 +714,14 @@ onMounted(() => {
     onScroll,
     onPasteFiles,
     onDropFiles,
-    openLink: url => window.open(url, '_blank'),
-    onContextMenu: ctx => window.$api.showEditorContextMenu?.(ctx),
+    openLink: openEditorLink,
+    onContextMenu: (ctx) => {
+      updateTableActions()
+      const available = tableActions.value
+      window.$api.showEditorContextMenu?.(available
+        ? { ...ctx, tableActions: (Object.keys(available) as TableCommand[]).filter(id => available[id]) }
+        : ctx)
+    },
     onInsertButton: anchor => insertMenu.value?.show(anchor),
   })
   editorRef.value = markRaw(editor)
@@ -685,19 +735,20 @@ onMounted(() => {
   refreshAll()
 
   window.addEventListener('keydown', onKeydown, true)
+  window.addEventListener('beforeunload', doc.flushSave)
   emitter.on('command', onMenuCommand)
+  emitter.on('open-document-link', onDocumentLink)
   emitter.on('publish:open-dialog', () => runCommand('wechat.publish'))
-
-  if (fileTree.fileTree.length && !initialOpened) {
-    initialOpened = true
-    doc.openInitial().catch(() => {}).finally(markAppReady)
-  }
 })
 
 onBeforeUnmount(() => {
   doc.flushSave()
   window.removeEventListener('keydown', onKeydown, true)
+  window.removeEventListener('beforeunload', doc.flushSave)
+  cancelAnimationFrame(scrollFrame)
+  cancelAnimationFrame(selectionFrame)
   emitter.off('command', onMenuCommand)
+  emitter.off('open-document-link', onDocumentLink)
   emitter.off('publish:open-dialog')
   editor?.destroy()
   editor = null
@@ -706,9 +757,6 @@ onBeforeUnmount(() => {
   store.editor = null
 })
 
-window.addEventListener('beforeunload', () => {
-  doc.flushSave()
-})
 </script>
 
 <template>
@@ -734,6 +782,9 @@ window.addEventListener('beforeunload', () => {
     <div class="lb-column">
       <TitleBar
         v-model:renaming="renaming"
+        :table-actions="tableActions"
+        @focus-editor="editor?.focus()"
+        @table-action="action => runCommand(`table.${action}`)"
         :class="{ 'has-traffic-lights': !wb.sidebarOpen }"
         @rename="renameCurrent"
         @toggle-wechat="runCommand('view.wechat')"

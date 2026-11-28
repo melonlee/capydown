@@ -3,7 +3,7 @@ import { useWorkspaceStore } from '@renderer/stores'
 import lockupSvg from '@renderer/assets/images/logo-lockup.svg?raw'
 import { Edit2, ExternalLink, FolderOpen, FolderPlus, MoreHorizontal, Trash2 } from 'lucide-vue-next'
 import type { Workspace } from '@renderer/types'
-import { APP_NAME, APP_TAGLINE } from '../../../shared/brand'
+import { APP_NAME, APP_SLOGAN_ZH } from '../../../shared/brand'
 import { markAppReady } from '@renderer/utils/boot'
 
 const workspaceStore = useWorkspaceStore()
@@ -124,7 +124,7 @@ const openInFinder = async (workspace: Workspace) => {
       <header class="lb-welcome-brand">
         <!-- 组合标志：字母动物 C + apydown（和启动画面同一个组合，淡出后无缝衔接） -->
         <h1 class="lb-welcome-lockup" :aria-label="APP_NAME" v-html="lockupSvg" />
-        <p>{{ APP_TAGLINE }}</p>
+        <p>{{ APP_SLOGAN_ZH }}</p>
       </header>
 
       <section class="lb-welcome-actions">

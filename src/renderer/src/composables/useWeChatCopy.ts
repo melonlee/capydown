@@ -1,7 +1,5 @@
 /**
- * 「复制到公众号」流水线。逻辑原样搬自旧的 EditorHeader：
- * 先切到浅色、内联主题样式（processClipboardContent），再选中 #output 复制，最后还原预览。
- * 只要 #output 在 DOM 中（公众号面板关闭时它在屏幕外渲染），菜单 / 快捷键都能直接复制。
+ * 复制和发布共用公众号排版。面板关闭时按需生成；复制后还原预览的样式和本地图片。
  */
 import { useStore } from '@renderer/stores'
 import { addPrefix, processClipboardContent } from '@renderer/utils'
@@ -12,12 +10,12 @@ import { restorePreviewImages } from '@renderer/utils/local-image'
 export const isCopying = ref(false)
 const backLight = ref(false)
 
-function startCopy() {
+function startCopy(): void {
   isCopying.value = true
   backLight.value = true
 }
 
-function endCopy() {
+function endCopy(): void {
   backLight.value = false
   setTimeout(() => {
     isCopying.value = false
@@ -26,103 +24,86 @@ function endCopy() {
 
 export function useWeChatCopy() {
   const store = useStore()
-  const { isDark, output, primaryColor } = storeToRefs(store)
+  const { isDark, primaryColor } = storeToRefs(store)
   const { toggleDark, editorRefresh } = store
 
   const copyMode = useStorage(addPrefix(`copyMode`), `txt`)
   const source = ref(``)
   const { copy: copyContent } = useClipboard({ source })
 
-  // 复制到微信公众号
-  function copy() {
+  async function renderWeChatHtml(copySelection = false): Promise<string> {
+    const isBeforeDark = isDark.value
     startCopy()
-    setTimeout(() => {
-      // 如果是深色模式，复制之前需要先切换到白天模式
-      const isBeforeDark = isDark.value
-      if (isBeforeDark) {
+    try {
+      if (isBeforeDark)
         toggleDark()
-      }
-
-      nextTick(async () => {
-        restorePreviewImages(document.getElementById(`output`)!)
+      // 面板关闭时正文编辑不触发公众号排版；复制和发布始终从当前文档生成。
+      await editorRefresh()
+      const element = document.getElementById('output')
+      if (!element)
+        return ''
+      restorePreviewImages(element)
+      const original = element.innerHTML
+      try {
         processClipboardContent(primaryColor.value)
-        const clipboardDiv = document.getElementById(`output`)!
-        clipboardDiv.focus()
-        window.getSelection()!.removeAllRanges()
-        const temp = clipboardDiv.innerHTML
-        if (copyMode.value === `txt`) {
+        if (copySelection) {
+          const selection = window.getSelection()!
           const range = document.createRange()
-          range.setStartBefore(clipboardDiv.firstChild!)
-          range.setEndAfter(clipboardDiv.lastChild!)
-          window.getSelection()!.addRange(range)
-          document.execCommand(`copy`)
-          window.getSelection()!.removeAllRanges()
-        }
-        clipboardDiv.innerHTML = output.value
-        if (isBeforeDark) {
-          nextTick(() => toggleDark())
-        }
-        if (copyMode.value === `html`) {
-          await copyContent(temp)
-        }
-
-        // 输出提示；本地图片（相对路径）公众号后台无法读取，提醒用户重新上传
-        const hasLocalImages = /<img\b[^>]*\ssrc="(?!https?:|data:)[^"]+"/i.test(temp)
-        toast.success(
-          copyMode.value === `html`
-            ? `已复制 HTML 源码，请进行下一步操作。`
-            : `已复制渲染后的内容到剪贴板，可直接到公众号后台粘贴。`,
-          hasLocalImages
-            ? { description: `文章里有本地图片，粘贴后请在公众号后台重新上传这些图片（或在「格式 → 上传图片…」里配置图床）。`, duration: 5000 }
-            : undefined,
-        )
-
-        editorRefresh()
-        endCopy()
-      })
-    }, 350)
-  }
-
-  // 生成公众号可直接粘贴的 HTML（主题样式已内联），完成后恢复预览区
-  function renderWeChatHtml(): Promise<string> {
-    return new Promise((resolve) => {
-      startCopy()
-      setTimeout(() => {
-        const isBeforeDark = isDark.value
-        if (isBeforeDark) {
-          toggleDark()
-        }
-        nextTick(() => {
-          let html = ``
+          range.selectNodeContents(element)
+          selection.removeAllRanges()
+          selection.addRange(range)
           try {
-            restorePreviewImages(document.getElementById(`output`)!)
-            processClipboardContent(primaryColor.value)
-            const clipboardDiv = document.getElementById(`output`)!
-            html = clipboardDiv.innerHTML
-            clipboardDiv.innerHTML = output.value
+            if (!document.execCommand('copy'))
+              throw new Error('写入剪贴板失败')
           }
           finally {
-            if (isBeforeDark) {
-              nextTick(() => toggleDark())
-            }
-            editorRefresh()
-            endCopy()
-            resolve(html)
+            selection.removeAllRanges()
           }
-        })
-      }, 350)
-    })
+        }
+        return element.innerHTML
+      }
+      finally {
+        element.innerHTML = original
+      }
+    }
+    finally {
+      if (isBeforeDark)
+        toggleDark()
+      endCopy()
+    }
+  }
+
+  async function copy(): Promise<void> {
+    try {
+      const htmlMode = copyMode.value === 'html'
+      const html = await renderWeChatHtml(!htmlMode)
+      if (!html)
+        return
+      if (htmlMode)
+        await copyContent(html)
+
+      const hasLocalImages = /<img\b[^>]*\ssrc="(?!https?:|data:)[^"]+"/i.test(html)
+      toast.success(
+        htmlMode ? '已复制 HTML 源码，请进行下一步操作。' : '已复制渲染后的内容到剪贴板，可直接到公众号后台粘贴。',
+        hasLocalImages
+          ? { description: '文章里有本地图片，粘贴后请在公众号后台重新上传这些图片（或在「格式 → 上传图片…」里配置图床）。', duration: 5000 }
+          : undefined,
+      )
+    }
+    catch {
+      toast.error('复制到公众号失败')
+    }
   }
 
   return { copy, copyMode, renderWeChatHtml, backLight }
 }
 
 /** 供发布对话框通过事件拿到「公众号格式」HTML；在工作台挂载时注册一次 */
-export function registerWeChatHtmlProvider() {
+export function registerWeChatHtmlProvider(): void {
   const { renderWeChatHtml } = useWeChatCopy()
-  const handler = (callback: unknown) => {
+  const handler = (callback: unknown): void => {
     if (typeof callback === `function`)
-      renderWeChatHtml().then(html => callback(html))
+      renderWeChatHtml().then(html => callback(html)).catch(() => callback(''))
   }
   onMounted(() => emitter.on(`publish:render-wechat-html`, handler))
   onBeforeUnmount(() => emitter.off(`publish:render-wechat-html`, handler))

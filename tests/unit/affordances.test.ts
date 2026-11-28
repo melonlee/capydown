@@ -160,6 +160,16 @@ describe('editor context menu', () => {
       .toEqual({ hasSelection: false, linkUrl: null, imageUrl: null })
   })
 
+  it('enables workspace links and only offers applicable table actions', () => {
+    const ctx = sanitizeEditorContext({ linkUrl: './README.zh-CN.md', tableActions: ['selectTable', 'insertRowBelow', 'foreign', 'selectTable'] })!
+    expect(ctx.tableActions).toEqual(['selectTable', 'insertRowBelow'])
+    const items = flat(buildEditorContextMenuTemplate(ctx, true))
+    expect(items.find(i => i.action === 'openLink')?.enabled).toBe(true)
+    expect(items.find(i => i.command === 'table.insertRowBelow')?.enabled).toBe(true)
+    expect(items.find(i => i.command === 'table.deleteRow')?.enabled).toBe(false)
+    expect(items.filter(i => i.command?.startsWith('table.'))).toHaveLength(14)
+  })
+
   it('builds the menu from the shared command table with platform accelerators', () => {
     const items = buildEditorContextMenuTemplate({ hasSelection: true, linkUrl: null, imageUrl: null }, true)
     expect(items.map(i => i.label ?? '—')).toEqual(['剪切', '复制', '粘贴', '全选', '—', '段落', '格式', '插入', '—', '发布前校对…'])

@@ -2,8 +2,8 @@
   "type": "module",
   "name": "capydown",
   "productName": "Capydown",
-  "version": "0.5.0",
-  "description": "Capydown：给公众号作者的 Markdown 桌面编辑器，像 Typora 一样专心写，一键排成公众号",
+  "version": "0.6.0",
+  "description": "给公众号作者的 Markdown 桌面编辑器。把一瞬，写成很久。",
   "main": "./out/main/index.cjs",
   "author": "melonlee",
   "scripts": {
@@ -81,6 +81,7 @@
     "eslint-plugin-vue": "^9.32.0",
     "form-data": "4.0.1",
     "front-matter": "^4.0.2",
+    "github-slugger": "^2.0.0",
     "highlight.js": "^11.11.1",
     "juice": "^11.0.0",
     "less": "^4.2.2",

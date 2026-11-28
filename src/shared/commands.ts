@@ -5,7 +5,9 @@
  * accelerator 使用 Electron 的写法（CmdOrCtrl+Shift+L、F8、Ctrl+` …）。
  */
 
-export type CommandCategory = '文件' | '编辑' | '段落' | '格式' | '视图' | '主题' | '公众号'
+import { TABLE_LABELS } from './table-actions'
+
+export type CommandCategory = '文件' | '编辑' | '段落' | '格式' | '表格' | '视图' | '主题' | '公众号'
 
 export interface AppCommand {
   id: string
@@ -21,6 +23,9 @@ export interface AppCommand {
 }
 
 export const APP_COMMANDS: AppCommand[] = [
+  ...Object.entries(TABLE_LABELS).map(([action, label]): AppCommand => ({
+    id: `table.${action}`, label, category: '表格', editor: true,
+  })),
   // 文件
   { id: 'file.new', label: '新建文件', category: '文件', accelerator: 'CmdOrCtrl+N' },
   { id: 'file.quickOpen', label: '快速打开…', category: '文件', accelerator: 'CmdOrCtrl+P' },

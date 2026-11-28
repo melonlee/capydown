@@ -25,7 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const emit = defineEmits<{
-  toggle: [nodeId: string]
+  toggle: [node: FileNode]
   select: [node: FileNode]
   contextMenu: [event: MouseEvent, node: FileNode]
   dragStart: [event: DragEvent, node: FileNode]
@@ -59,7 +59,7 @@ const isPdfFile = computed(() => {
 
 const handleToggle = () => {
   if (isFolder.value) {
-    emit('toggle', props.node.id)
+    emit('toggle', props.node)
   }
 }
 

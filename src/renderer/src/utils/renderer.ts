@@ -6,19 +6,13 @@ import { cloneDeep, toMerged } from 'es-toolkit'
 import frontMatter from 'front-matter'
 
 import hljs from 'highlight.js'
-import { marked } from 'marked'
-import mermaid from 'mermaid'
+import { Marked } from 'marked'
 import readingTime from 'reading-time'
 
 import { getStyleString } from '.'
 import markedAlert from './MDAlert'
 
 import { MDKatex } from './MDKatex'
-
-marked.setOptions({
-  breaks: true,
-})
-marked.use(MDKatex({ nonStandard: true }))
 
 function buildTheme({ theme: _theme, fonts, size, isUseIndent }: IOpts): ThemeStyles {
   const theme = cloneDeep(_theme)
@@ -147,7 +141,6 @@ export function initRenderer(opts: IOpts) {
   const footnotes: [number, string, string][] = []
   let footnoteIndex: number = 0
   let styleMapping: ThemeStyles = buildTheme(opts)
-  let codeIndex: number = 0
   let listIndex: number = 0
   let isOrdered: boolean = false
 
@@ -172,9 +165,11 @@ export function initRenderer(opts: IOpts) {
   }
 
   function setOptions(newOpts: Partial<IOpts>): void {
+    const styleChanged = newOpts.theme !== undefined || newOpts.fonts !== undefined
+      || newOpts.size !== undefined || (newOpts.isUseIndent !== undefined && newOpts.isUseIndent !== opts.isUseIndent)
     opts = { ...opts, ...newOpts }
-    styleMapping = buildTheme(opts)
-    marked.use(markedAlert({ styles: styleMapping }))
+    if (styleChanged)
+      styleMapping = buildTheme(opts)
   }
 
   function buildReadingTime(readingTime: ReadTimeResults): string {
@@ -227,11 +222,7 @@ export function initRenderer(opts: IOpts) {
 
     code({ text, lang = `` }: Tokens.Code): string {
       if (lang.startsWith(`mermaid`)) {
-        clearTimeout(codeIndex)
-        codeIndex = setTimeout(() => {
-          mermaid.run()
-        }, 0) as any as number
-        return `<pre class="mermaid">${text}</pre>`
+        return `<pre class="mermaid">${escapeHtml(text)}</pre>`
       }
       const langText = lang.split(` `)[0]
       const language = hljs.getLanguage(langText) ? langText : `plaintext`
@@ -259,7 +250,7 @@ export function initRenderer(opts: IOpts) {
     },
 
     list({ ordered, items, start = 1 }: Tokens.List): string {
-      const listItems = []
+      const listItems: string[] = []
       for (let i = 0; i < items.length; i++) {
         isOrdered = ordered
         listIndex = Number(start) + i - 1
@@ -315,7 +306,7 @@ export function initRenderer(opts: IOpts) {
       return `
         <section style="padding:0 8px; max-width: 100%; overflow: auto">
           <table class="preview-table">
-            <thead ${styles(`thead`)}>${headerRow}</thead>
+            <thead ${styles(`thead`)}><tr>${headerRow}</tr></thead>
             <tbody>${body}</tbody>
           </table>
         </section>
@@ -324,7 +315,9 @@ export function initRenderer(opts: IOpts) {
 
     tablecell(token: Tokens.TableCell): string {
       const text = this.parser.parseInline(token.tokens)
-      return styledContent(`td`, text)
+      const tag = token.header ? 'th' : 'td'
+      const align = token.align ? `;text-align:${token.align}` : ''
+      return `<${tag} ${styles('td', align)}>${text}</${tag}>`
     },
 
     hr(_: Tokens.Hr): string {
@@ -332,11 +325,15 @@ export function initRenderer(opts: IOpts) {
     },
   }
 
-  marked.use({ renderer })
+  // Marked.use() stacks hooks. Register each once so repeated edits cost the same as the first.
+  const parser = new Marked({ breaks: true, renderer }, MDKatex({ nonStandard: true }), markedAlert({
+    get styles() { return styleMapping },
+  }))
 
   return {
     buildAddition,
     buildFootnotes,
+    parse: (source: string) => parser.parse(source, { async: false }),
     setOptions,
     reset,
     parseFrontMatterAndContent,

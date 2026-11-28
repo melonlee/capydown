@@ -28,40 +28,16 @@ const currentNode = ref<FileNode | null>(null)
 const parentFolderForCreate = ref<FileNode | null>(null)
 
 // 关闭工作区
-const handleCloseWorkspace = async () => {
-  await doc.flushSave()
-  workspaceStore.closeCurrentWorkspace()
+const handleCloseWorkspace = () => doc.changeWorkspace(null)
+
+const handleWorkspaceChange = (workspaceId: string) => {
+  if (workspaceId)
+    void doc.changeWorkspace(workspaceId)
 }
 
-// 切换工作区
-const handleWorkspaceChange = async (workspaceId: string) => {
-  if (!workspaceId || workspaceId === workspaceStore.currentWorkspaceId) {
-    return
-  }
-  
-  const workspace = workspaceStore.setCurrentWorkspace(workspaceId)
-  if (workspace) {
-    // 重新加载文件树
-    await fileTreeStore.loadFileTree()
-    toast.success(`已切换到工作区：${workspace.name}`)
-  }
-}
-
-// 刷新文件树
-const isRefreshing = ref(false)
 const handleRefreshFileTree = async () => {
-  if (isRefreshing.value) return
-  
-  isRefreshing.value = true
-  try {
-    await fileTreeStore.loadFileTree()
+  if (await fileTreeStore.loadFileTree())
     toast.success('文件树已刷新')
-  } catch (error) {
-    console.error('Failed to refresh file tree:', error)
-    toast.error('刷新文件树失败')
-  } finally {
-    isRefreshing.value = false
-  }
 }
 
 // 加载文件树
@@ -78,7 +54,10 @@ onUnmounted(() => {
 
 // 选择文件：交给 useDocument 打开（会先保存当前文件）
 const handleSelectNode = async (node: FileNode) => {
-  await doc.openNode(node)
+  if (node.type === 'folder')
+    fileTreeStore.selectNode(node)
+  else
+    await doc.openNode(node)
 }
 
 // 创建文件
@@ -110,7 +89,7 @@ const confirmCreateFile = async () => {
     createFileDialog.value = false
     
     // 选中新创建的文件
-    const newNode = fileTreeStore.findNodeByPath(fileTreeStore.fileTree, result)
+    const newNode = await fileTreeStore.findPath(result)
     if (newNode) {
       await handleSelectNode(newNode)
     }
@@ -155,7 +134,7 @@ const confirmRename = async () => {
 
   if (currentNode.value) {
     const oldPath = currentNode.value.path
-    await doc.flushSave()
+    if (!await doc.flushSave()) return
     const result = await fileTreeStore.renameNode(currentNode.value, renameValue.value)
     if (result) {
       renameDialog.value = false
@@ -183,7 +162,7 @@ const confirmDelete = async () => {
 
 // 移动节点
 const handleMoveNode = async (sourceNode: FileNode, targetNode: FileNode) => {
-  await doc.flushSave()
+  if (!await doc.flushSave()) return
   const result = await fileTreeStore.moveNode(sourceNode, targetNode)
   if (result)
     doc.pathChanged(sourceNode.path, result)
@@ -233,9 +212,9 @@ const getDefaultAppDir = () => {
                   size="xs" 
                   variant="ghost" 
                   @click="handleRefreshFileTree"
-                  :disabled="isRefreshing"
+                  :disabled="fileTreeStore.isLoading"
                 >
-                  <RefreshCw class="size-4" :class="{ 'animate-spin': isRefreshing }" />
+                  <RefreshCw class="size-4" :class="{ 'animate-spin': fileTreeStore.isLoading }" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">刷新</TooltipContent>
@@ -282,6 +261,7 @@ const getDefaultAppDir = () => {
       
       <!-- 文件树 -->
       <FileTree
+        :key="workspaceStore.currentWorkspaceId ?? undefined"
         :nodes="fileTreeStore.fileTree"
         :selected-id="fileTreeStore.selectedNode?.id"
         @select="handleSelectNode"

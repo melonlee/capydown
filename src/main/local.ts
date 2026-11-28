@@ -202,6 +202,16 @@ export interface FileNodeData {
   }
 }
 
+// 侧栏按需取一层，通过 Dirent 区分文件和目录，避免为每个条目额外 stat。
+const byName = new Intl.Collator('zh-CN')
+export const readDirectoryLevel = async (dirPath: string): Promise<FileNodeData[]> => {
+  const entries = await promiseFs.readdir(dirPath, { withFileTypes: true })
+  return entries.filter(entry => !entry.name.startsWith('.')).map((entry): FileNodeData => {
+    const fullPath = path.join(dirPath, entry.name)
+    return { id: fullPath, path: fullPath, name: entry.name, type: entry.isDirectory() ? 'folder' : 'file' }
+  }).sort((a, b) => a.type === b.type ? byName.compare(a.name, b.name) : a.type === 'folder' ? -1 : 1)
+}
+
 export const readDirectoryTree = async (dirPath: string, parentId?: string): Promise<FileNodeData[]> => {
   try {
     const entries = await promiseFs.readdir(dirPath, { withFileTypes: true });

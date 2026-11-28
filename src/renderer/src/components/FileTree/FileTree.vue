@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { FileNode } from '@renderer/types'
 import FileTreeNode from './FileTreeNode.vue'
+import { useFileTreeStore } from '@renderer/stores/fileTree'
+import emitter from '@renderer/utils/event'
 import { Search, X } from 'lucide-vue-next'
 
 interface Props {
@@ -23,8 +25,12 @@ const emit = defineEmits<{
 }>()
 
 // 搜索功能
+const tree = useFileTreeStore()
 const searchQuery = ref('')
 const isSearching = computed(() => searchQuery.value.trim() !== '')
+watch([isSearching, () => tree.isLoading], ([searching, loading]) => {
+  if (searching && !loading) void tree.indexWorkspace()
+})
 
 // 展开状态管理
 const expandedIds = ref<Set<string>>(new Set())
@@ -47,6 +53,13 @@ watch(() => [props.selectedId, props.nodes] as const, ([id]) => {
     expandAncestors(props.nodes, id)
 }, { immediate: true })
 
+function revealFolder(id: unknown) {
+  if (typeof id === 'string' && expandAncestors(props.nodes, id))
+    expandedIds.value.add(id)
+}
+onMounted(() => emitter.on('reveal-folder', revealFolder))
+onUnmounted(() => emitter.off('reveal-folder', revealFolder))
+
 // 拖拽状态
 const draggingId = ref<string | null>(null)
 const dragOverId = ref<string | null>(null)
@@ -57,11 +70,14 @@ const contextMenuNode = ref<FileNode | null>(null)
 const showContextMenu = ref(false)
 
 // 切换折叠状态
-const toggleNode = (nodeId: string) => {
+const toggleNode = (node: FileNode) => {
+  const nodeId = node.id
   if (expandedIds.value.has(nodeId)) {
     expandedIds.value.delete(nodeId)
   } else {
     expandedIds.value.add(nodeId)
+    const folder = isSearching.value ? tree.findNodeByPath(props.nodes, node.path) : node
+    if (folder) void tree.loadChildren(folder)
   }
 }
 
@@ -69,7 +85,7 @@ const toggleNode = (nodeId: string) => {
 const handleSelect = (node: FileNode) => {
   // 与 Typora 一致：单击文件夹整行即可展开 / 折叠
   if (node.type === 'folder')
-    toggleNode(node.id)
+    toggleNode(node)
   emit('select', node)
 }
 
@@ -115,17 +131,16 @@ const handleDelete = () => {
 }
 
 // 拖拽处理
-const handleDragStart = (event: DragEvent, node: FileNode) => {
+const handleDragStart = (_event: DragEvent, node: FileNode) => {
   draggingId.value = node.id
 }
 
-const handleDragOver = (event: DragEvent, node: FileNode) => {
+const handleDragOver = (_event: DragEvent, node: FileNode) => {
   dragOverId.value = node.id
 }
 
 const handleDrop = async (event: DragEvent, targetNode: FileNode) => {
   const sourceId = event.dataTransfer!.getData('nodeId')
-  const sourcePath = event.dataTransfer!.getData('nodePath')
   
   if (!sourceId || sourceId === targetNode.id) {
     draggingId.value = null
@@ -267,8 +282,11 @@ defineExpose({
         @drop="handleDrop"
       />
       
-      <div v-if="filteredNodes.length === 0" class="empty-state">
-        <p v-if="isSearching">没有找到匹配的文件</p>
+      <div v-if="tree.error || !filteredNodes.length || (isSearching && tree.indexing)" class="empty-state" role="status">
+        <p v-if="tree.error">{{ tree.error }}</p>
+        <p v-else-if="tree.isLoading">正在读取文件夹…</p>
+        <p v-else-if="isSearching && tree.indexing">正在搜索子文件夹…</p>
+        <p v-else-if="isSearching">没有找到匹配的文件</p>
         <p v-else>暂无文件</p>
       </div>
     </div>

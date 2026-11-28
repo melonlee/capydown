@@ -239,7 +239,7 @@ code { font: 0.9em var(--mono); background: var(--paper-2); padding: 0.1em 0.35e
   .hero-note span { display: block; }
   .hero-note span + span::before { content: none; }
   .hero-stage { margin-top: 64px; }
-  .hero-stage .peek { width: 140px; margin-bottom: -40px; }
+  .hero-stage .peek { width: 100px; margin-bottom: -40px; }
   .closing-peek { width: 150px; }
   .win { border-radius: 8px; }
   .section { padding-top: 112px; }

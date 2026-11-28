@@ -99,18 +99,7 @@ export function activeFormats(state: EditorState): Set<ToolbarCommand> {
   const range = state.selection.main
   const out = enclosingInline(state, range.from, range.to)
 
-  // 和 toggleInline 的判定一致：选区两侧紧挨着标记也算「已加粗」
   const doc = state.doc
-  const around = (m: string) => doc.sliceString(range.from - m.length, range.from) === m && doc.sliceString(range.to, range.to + m.length) === m
-  if (around('**'))
-    out.add('fmt.bold')
-  if (around('~~'))
-    out.add('fmt.strike')
-  if (around('`'))
-    out.add('fmt.code')
-  if (around('*') && !(around('**') && !around('***')))
-    out.add('fmt.italic')
-
   const first = doc.lineAt(range.from).number
   let last = doc.lineAt(range.to).number
   if (range.to > range.from && doc.lineAt(range.to).from === range.to && last > first)

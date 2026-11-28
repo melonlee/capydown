@@ -24,39 +24,145 @@ export const useFileTreeStore = defineStore('fileTree', () => {
     return workspaceStore.currentWorkspace?.path || ''
   })
 
-  // 加载文件树
-  const loadFileTree = async () => {
-    const workspacePath = currentWorkspacePath.value
-    if (!workspacePath) {
-      fileTree.value = []
-      return
-    }
+  const readyWorkspace = ref('')
+  const indexing = ref(false)
+  let generation = 0
+  const pending = new Map<string, Promise<FileNode[]>>()
+  let indexRequest: Promise<void> | undefined
 
-    isLoading.value = true
-    error.value = null
+  // 所有读取只列出一层。共享正在进行的读取，旧工作区返回的数据会被丢弃。
+  function readLevel(folder?: FileNode): Promise<FileNode[]> {
+    const dir = folder?.path || currentWorkspacePath.value
+    const existing = pending.get(dir)
+    if (existing)
+      return existing
+    const active = generation
+    const request = window.$api.readDirectoryTree(dir, true).then((nodes: FileNode[]) => {
+      if (active !== generation)
+        return []
+      // 保留同一目录对象，刷新根目录时并行完成的展开操作也能更新可见节点。
+      const oldNodes = new Map((folder ? folder.children ?? [] : fileTree.value).map(n => [n.path, n]))
+      const children = nodes.map(node => {
+        const old = oldNodes.get(node.path)
+        return old?.type === node.type ? old : node
+      })
+      if (folder) {
+        folder.children = children
+        return folder.children
+      }
+      fileTree.value = children
+      readyWorkspace.value = dir
+      return fileTree.value
+    }).finally(() => {
+      if (pending.get(dir) === request)
+        pending.delete(dir)
+    })
+    pending.set(dir, request)
+    return request
+  }
+
+  async function loadChildren(folder: FileNode, reportError = true, refresh = false): Promise<FileNode[]> {
+    if (folder.children && !refresh)
+      return folder.children
+    const active = generation
     try {
-      const tree = await window.$api.readDirectoryTree(workspacePath)
-      fileTree.value = tree as any
-    } catch (e) {
-      error.value = '加载文件树失败'
-      console.error('loadFileTree error', e)
-    } finally {
-      isLoading.value = false
+      return await readLevel(folder)
+    }
+    catch {
+      if (reportError && active === generation)
+        toast.error(`无法读取文件夹：${folder.name}`)
+      return []
     }
   }
 
-  // 监听工作空间变化，自动加载文件树
-  watch(() => workspaceStore.currentWorkspaceId, (newId) => {
-    if (newId) {
-      loadFileTree()
-    } else {
+  // 搜索时补齐整个目录。刷新时仅补齐先前已打开的目录，限制并发 IPC 数量。
+  async function walkFolders(roots: FileNode[], active: number, refresh: boolean) {
+    const include = (node: FileNode) => node.type === 'folder' && (!refresh || !!node.children)
+    const queue = roots.filter(include)
+    for (let offset = 0; offset < queue.length && active === generation;) {
+      const batch = queue.slice(offset, offset + 8)
+      offset += batch.length
+      const levels = await Promise.all(batch.map(folder => loadChildren(folder, false, refresh)))
+      for (const nodes of levels) {
+        for (const node of nodes) {
+          if (include(node))
+            queue.push(node)
+        }
+      }
+    }
+  }
+
+  async function loadFileTree() {
+    const workspacePath = currentWorkspacePath.value
+    const active = ++generation
+    pending.clear()
+    indexRequest = undefined
+    indexing.value = false
+    error.value = null
+    const refresh = !!workspacePath && readyWorkspace.value === workspacePath
+    if (!refresh) {
+      readyWorkspace.value = ''
       fileTree.value = []
       selectedNode.value = null
     }
-  }, { immediate: true })
+    isLoading.value = !!workspacePath
+    if (!workspacePath)
+      return false
+    try {
+      const root = await readLevel()
+      if (refresh && active === generation)
+        await walkFolders(root, active, true)
+      return active === generation
+    }
+    catch (e) {
+      if (active === generation) {
+        error.value = '无法读取工作区，请检查文件夹后刷新'
+        console.error('loadFileTree error', e)
+      }
+      return false
+    }
+    finally {
+      if (active === generation)
+        isLoading.value = false
+    }
+  }
+
+  async function rootNodes() {
+    return pending.get(currentWorkspacePath.value) ?? fileTree.value
+  }
+
+  function indexWorkspace() {
+    if (!indexRequest) {
+      const active = generation
+      indexing.value = true
+      indexRequest = rootNodes().then(nodes => walkFolders(nodes, active, false))
+        .catch(() => {}) // 根目录读取错误由 loadFileTree 展示
+        .finally(() => {
+          if (generation === active)
+            indexing.value = false
+        })
+    }
+    return indexRequest
+  }
+
+  // 恢复上次文档 / 系统打开文件时只展开其祖先目录。
+  async function findPath(target: string): Promise<FileNode | null> {
+    const active = generation
+    let nodes = await rootNodes()
+    while (active === generation) {
+      const node = nodes.find(n => n.path === target || (n.type === 'folder'
+        && (target.startsWith(n.path + '/') || target.startsWith(n.path + '\\'))))
+      if (!node || node.path === target)
+        return node ?? null
+      nodes = await loadChildren(node)
+    }
+    return null
+  }
+
+  watch(currentWorkspacePath, () => { void loadFileTree() }, { immediate: true, flush: 'sync' })
 
   // 选择节点
-  const selectNode = (node: FileNode) => {
+  const selectNode = (node: FileNode | null) => {
     selectedNode.value = node
   }
 
@@ -268,14 +374,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
 
   // 读取文件内容
   const readFileContent = async (filePath: string) => {
-    try {
-      const content = await window.$api.readFile(filePath)
-      return content
-    } catch (e) {
-      console.error('readFileContent error', e)
-      toast.error('读取文件失败')
-      return ''
-    }
+    return window.$api.readFile(filePath)
   }
 
   // 更新文件内容
@@ -298,6 +397,12 @@ export const useFileTreeStore = defineStore('fileTree', () => {
   return {
     fileTree,
     selectedNode,
+    readyWorkspace,
+    indexing,
+    indexWorkspace,
+    loadChildren,
+    rootNodes,
+    findPath,
     currentWorkspacePath,
     isLoading,
     error,

@@ -17,6 +17,7 @@ import { insertBlock, insertCodeBlock, insertLink, setHeading, toggleInline, tog
 import { markdownHighlighting } from './highlight'
 import { linkAt, livePreview, type LivePreviewConfig, livePreviewConfig } from './live-preview'
 import { detectLineSeparator } from './markdown-utils'
+import { tabTableCell } from './table-editing'
 import { insertButton, pinInsertButton } from './insert-button'
 import { focusMode, ghostField, setGhost, typewriterMode } from './modes'
 
@@ -133,6 +134,8 @@ export class MarkdownEditor {
         run: () => {
           if (this.hasGhost())
             return this.acceptGhost()
+          if (tabTableCell(this.view))
+            return true
           const sel = this.view.state.selection.main
           const line = this.view.state.doc.lineAt(sel.head)
           if (!sel.empty || /^\s*(?:[-*+]|\d+[.)])\s/.test(line.text))
@@ -140,7 +143,7 @@ export class MarkdownEditor {
           this.view.dispatch(this.view.state.replaceSelection('  '))
           return true
         },
-        shift: indentLess,
+        shift: view => tabTableCell(view, true) || indentLess(view),
       },
       {
         key: 'Escape',
@@ -171,7 +174,7 @@ export class MarkdownEditor {
         Prec.highest(keymap.of(editorKeys)),
         keymap.of([...closeBracketsKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
         ghostField,
-        livePreviewConfig.of(opts.preview),
+        livePreviewConfig.of({ ...opts.preview, openLink: opts.openLink }),
         this.sourceComp.of(this.sourceMode ? EditorView.editorAttributes.of({ class: 'cm-source-mode' }) : livePreview()),
         this.focusComp.of(this.focus_ ? focusMode() : []),
         this.typewriterComp.of(this.typewriter ? typewriterMode() : []),

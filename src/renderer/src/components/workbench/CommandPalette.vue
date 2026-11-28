@@ -130,6 +130,10 @@ watch(() => props.modelValue, async (open) => {
   }
 })
 
+watch([() => props.modelValue, effectiveMode, () => fileTree.isLoading], ([open, mode, loading]) => {
+  if (open && mode === 'files' && !loading) void fileTree.indexWorkspace()
+})
+
 watch(query, () => (index.value = 0))
 
 watch(index, async () => {
@@ -206,7 +210,7 @@ function onKeydown(e: KeyboardEvent) {
               <kbd v-if="row.shortcut" class="lb-row-kbd">{{ row.shortcut }}</kbd>
             </div>
             <div v-if="!rows.length" class="lb-palette-empty">
-              没有找到匹配的结果
+              {{ effectiveMode === 'files' && fileTree.indexing ? '正在搜索子文件夹…' : '没有找到匹配的结果' }}
             </div>
           </div>
           <div class="lb-palette-foot">

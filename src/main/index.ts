@@ -18,7 +18,7 @@ import { initVectorIPCHandlers } from './ipc-vector'
 import { initMCPSkillIPCHandlers } from './ipc-mcp-skill'
 import { isExperimentalEnabled, setExperimentalEnabled } from './config/experimental'
 import { isSafeExternalUrl } from './security'
-import { APP_DISPLAY_NAME, APP_TAGLINE } from '../shared/brand'
+import { APP_DISPLAY_NAME, APP_SLOGAN_ZH } from '../shared/brand'
 import { getStore, setStore } from './store'
 
 /**
@@ -115,7 +115,7 @@ app.whenReady().then(() => {
   app.setAboutPanelOptions({
     applicationName: APP_DISPLAY_NAME,
     applicationVersion: app.getVersion(),
-    credits: APP_TAGLINE,
+    credits: APP_SLOGAN_ZH,
     copyright: '基于 doocs/md · MIT License',
   })
 

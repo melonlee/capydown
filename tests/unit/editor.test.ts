@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EditorState } from '@codemirror/state'
+import { EditorState, RangeSet } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
 import { describe, expect, it } from 'vitest'
 import { formatAccelerator, matchShortcut, parseAccelerator } from '../../src/shared/commands'
-import { setHeading, toggleInline, toggleList, toggleQuote } from '../../src/renderer/src/editor/format'
+import { deleteInlineBoundary, insertBlock, insertCodeBlock, insertLink, setHeading, toggleInline, toggleList, toggleQuote } from '../../src/renderer/src/editor/format'
 import { createDocumentState } from '../../src/renderer/src/editor/index'
 import { buildLivePreviewDecorations } from '../../src/renderer/src/editor/live-preview'
 import {
@@ -54,6 +55,48 @@ describe('round trip: opening a file never changes its bytes', () => {
     const state = createDocumentState('a\r\nb\r\n')
     const tr = state.update({ changes: { from: 1, insert: 'x\ny' } })
     expect(tr.state.sliceDoc()).toBe('ax\r\ny\r\nb\r\n')
+  })
+})
+
+describe('editing rendered Markdown', () => {
+  const text = '# 标题\n\n**粗体** 与 [链接](https://example.com) 和 `code`\n\n> 引用\n\n```js\nlet n = 1\n```'
+  const initial = createDocumentState(text)
+  function hiddenAt(anchor: number, head = anchor) {
+    const state = initial.update({ selection: { anchor, head } }).state
+    const hidden: string[] = []
+    buildLivePreviewDecorations(state).between(0, state.doc.length, (from, to, deco) => {
+      if (from < to && !deco.spec.class && !deco.spec.attributes)
+        hidden.push(state.doc.sliceString(from, to))
+    })
+    return hidden
+  }
+
+  it('keeps body text, link labels, headings and code stable during caret movement and range selection', () => {
+    for (const position of ['标题', '粗体', '链接', 'code', '引用', 'let n']) {
+      const hidden = hiddenAt(text.indexOf(position) + 1)
+      expect(hidden).toEqual(expect.arrayContaining(['# ', '**', '](https://example.com)', '`', '> ', '```js', '```']))
+    }
+    expect(hiddenAt(0, text.length)).toEqual(expect.arrayContaining(['# ', '**', '](https://example.com)', '`', '> ', '```js', '```']))
+  })
+
+  it('updating only affected blocks produces the same decorations as a full pass', () => {
+    const doc = fixture('edge-cases.md') + '\n' + text
+    let state = createDocumentState(doc)
+    const fieldIndex = state.facet(EditorView.decorations).findIndex(deco =>
+      typeof deco !== 'function' && RangeSet.eq([deco], [buildLivePreviewDecorations(state)]))
+    expect(fieldIndex).toBeGreaterThanOrEqual(0)
+    for (let head = 0; head <= state.doc.length; head += 5) {
+      const anchor = head % 3 === 0 ? Math.max(0, head - 13) : head
+      state = state.update({ selection: { anchor, head } }).state
+      const actual = state.facet(EditorView.decorations)[fieldIndex]
+      expect(typeof actual !== 'function' && RangeSet.eq([actual], [buildLivePreviewDecorations(state)]), `selection ${anchor}..${head}`).toBe(true)
+    }
+  })
+
+  it('reveals a destination when the caret or selection actually enters the URL', () => {
+    const start = text.indexOf('https:')
+    expect(hiddenAt(start)).not.toContain('](https://example.com)')
+    expect(hiddenAt(start, start + 5)).not.toContain('](https://example.com)')
   })
 })
 
@@ -179,6 +222,63 @@ describe('format commands', () => {
   it('toggles bold around a selection', () => {
     expect(apply('写作很快乐', 2, 4, s => toggleInline(s, '**'))).toBe('写作**很快**乐')
     expect(apply('写作**很快**乐', 4, 6, s => toggleInline(s, '**'))).toBe('写作很快乐')
+  })
+
+  it('combines emphasis with bold and removes only the chosen format', () => {
+    const format = (state: EditorState, m: string) => state.update(toggleInline(state, m)).state
+    const bold = createDocumentState('a **bold** b').update({ selection: { anchor: 8, head: 4 } }).state
+    const both = format(bold, '*')
+    expect(both.sliceDoc()).toBe('a ***bold*** b')
+    expect(both.selection.main.anchor).toBeGreaterThan(both.selection.main.head)
+    expect(format(both, '**').sliceDoc()).toBe('a *bold* b')
+    expect(format(both, '*').sliceDoc()).toBe(bold.sliceDoc())
+    expect(apply('a __bold__ b', 4, 8, s => toggleInline(s, '**'))).toBe('a bold b')
+    expect(apply('a **one two three** b', 8, 11, s => toggleInline(s, '**'))).toBe('a **one** two **three** b')
+  })
+
+  it('deletes hidden marker pairs at text edges and cleans up the last rendered character', () => {
+    const remove = (doc: string, anchor: number, head: number, backward: boolean) => {
+      const s = createDocumentState(doc).update({ selection: { anchor, head } }).state
+      const spec = deleteInlineBoundary(s, backward)
+      return spec ? s.update(spec).state.sliceDoc() : null
+    }
+    expect(remove('a **bold** b', 4, 4, true)).toBe('a bold b')
+    expect(remove('a **bold** b', 8, 8, false)).toBe('a bold b')
+    expect(remove('a **bold** b', 7, 7, true)).toBeNull()
+    expect(remove('a [字](url) b', 3, 3, true)).toBe('a 字 b')
+    expect(remove('a [**字**](url) b', 6, 6, true)).toBe('a  b')
+    expect(remove('a ***👌🏾*** b', 5, 5, false)).toBe('a  b')
+    expect(remove('a **bold** b', 8, 4, true)).toBe('a  b')
+  })
+
+  it('keeps outer whitespace and uses a longer inline-code fence when needed', () => {
+    expect(apply('a text b', 1, 7, s => toggleInline(s, '**'))).toBe('a **text** b')
+    const doc = 'snippet a`b here'
+    const raw = createDocumentState(doc).update({ selection: { anchor: 8, head: 11 } }).state
+    const code = raw.update(toggleInline(raw, '`')).state
+    expect(code.sliceDoc()).toBe('snippet ``a`b`` here')
+    expect(code.update(toggleInline(code, '`')).state.sliceDoc()).toBe(doc)
+  })
+
+  it('edits an existing link destination in place, retaining its title', () => {
+    const doc = '[点我](<a b.md> "title")'
+    const state = createDocumentState(doc).update({ selection: { anchor: 2 } }).state
+    const editing = state.update(insertLink(state)).state
+    expect(editing.sliceDoc()).toBe(doc)
+    expect(editing.sliceDoc(editing.selection.main.from, editing.selection.main.to)).toBe('a b.md')
+    expect(editing.update(editing.replaceSelection('c.md')).state.sliceDoc()).toBe('[点我](<c.md> "title")')
+  })
+
+  it('places the caret after a new block prefix and inside new code fences', () => {
+    for (const command of [(s: EditorState) => setHeading(s, 2), (s: EditorState) => toggleList(s, 'task'), toggleQuote]) {
+      const state = createDocumentState('')
+      const prefixed = state.update(command(state)).state
+      expect(prefixed.selection.main.head).toBe(prefixed.doc.length)
+    }
+    const mid = createDocumentState('前后').update({ selection: { anchor: 1 } }).state
+    const code = mid.update(insertCodeBlock(mid)).state
+    expect(code.update(code.replaceSelection('x')).state.sliceDoc()).toBe('前后\n\n```\nx\n```\n')
+    expect(mid.update(insertBlock(mid, '---\n')).state.sliceDoc()).toBe('前后\n\n---\n')
   })
 
   it('sets and toggles heading level', () => {

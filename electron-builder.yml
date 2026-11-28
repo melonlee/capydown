@@ -88,7 +88,7 @@ linux:
   desktop:
     Name: Capydown
     GenericName: Markdown 编辑器
-    Comment: 像 Typora 一样专心写，一键排成公众号
+    Comment: 把一瞬，写成很久。
   target:
     - AppImage
     - deb

@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/brand/banner.png" alt="Capydown — 像 Typora 一样专心写，一键排成公众号。" width="100%">
+<img src="docs/assets/brand/banner.png" alt="Capydown — 把一瞬，写成很久。" width="100%">
 
-<p><b>Capydown · 给公众号作者的 Markdown 编辑器</b></p>
+<p><b>给公众号作者的 Markdown 桌面编辑器</b></p>
 
-<p><i>淡定地写，排版交给卡皮巴拉。</i></p>
-
-<p>像 Typora 一样专心写，一键排成公众号，发布前让 AI 再校对一遍。</p>
+<p>从一句随手记下的话，到一篇写给读者的文章，草稿都留在自己的文件夹里。定稿后可以复制到公众号，也可以导出 PDF 或 Word。</p>
 
 [![CI](https://img.shields.io/github/actions/workflow/status/melonlee/capydown/ci.yml?style=flat-square&label=CI&color=111111)](https://github.com/melonlee/capydown/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/melonlee/capydown?style=flat-square&color=111111)](https://github.com/melonlee/capydown/releases)
@@ -19,11 +17,6 @@
 
 > [!NOTE]
 > **原名 LazyBox / Slothdown**，从 v0.4.0 起改名为 Capydown。老用户直接安装新版即可：第一次启动时，上一个版本（Slothdown，或更早的 LazyBox）的偏好设置、AI 配置和工作区列表会自动带过来（旧数据原样保留），文章本来就在你自己的文件夹里。
-
-**为什么叫这个名字？**
-
-- **Capydown**：Capybara（卡皮巴拉）+ Markdown。卡皮巴拉以情绪稳定出名，什么都不慌——就像写作时该有的状态：安静、专注。
-- 标语：**淡定地写，排版交给卡皮巴拉。** 你只管写，排版一键完成。
 
 <img src="docs/assets/screenshots/01-writing.png" alt="Capydown 写作界面：单栏实时预览" width="100%">
 
@@ -46,11 +39,11 @@
 
 ## 为什么做 Capydown
 
-公众号作者想要的其实是两样东西：Typora 那样安静的写作环境，和一键就排好的公众号格式。现实往往是在 Typora 里写完，再去另一个网页工具排版，最后粘进后台。
+一篇公众号文章常常要在三个地方来回改。先在本地写完，再去网页工具排版，粘进公众号后台才发现还有一段要调整。
 
 还有一件更要命的事：**文章发出去以后，正文最多只能改 20 个字**。错别字一旦发出去，基本就改不回来了。
 
-所以 Capydown 只做三件事：把写作体验做到接近 Typora；把公众号排版收进一个面板；在你点「发布」之前，让 AI 帮你把错别字挑出来。界面只有黑白灰，颜色只留给你的文章。
+在 Capydown 里，左侧是你的文件夹，中间是正在写的文章。打开右侧的公众号预览，就能边改边看排版。定稿前可以逐条确认 AI 找出的错别字，再把排好的全文复制到后台。
 
 <img src="docs/assets/brand/workflow.png" alt="写作 → 校对 → 排版 → 复制到公众号 / 导出 PDF · Word" width="100%">
 
@@ -58,7 +51,9 @@
 
 <img src="docs/assets/screenshots/02-outline.png" alt="大纲侧边栏" width="100%">
 
-- **实时预览**：基于 CodeMirror 6，Markdown 输入后立刻显示为排好的样子，光标进入时才露出 `#`、`**` 等标记
+- **实时预览**支持在粗体、链接和行内代码中直接编辑，切到源码模式可以查看完整的 Markdown 标记
+- **表格**可以在单元格里直接编辑，按 `Tab` 换格。标题栏和右键的「表格」菜单可以增删、移动行列，也能选中、移动或删除整张表格
+- **HTML 预览**支持 README 中常见的居中段落、粗体、链接和图片。切换到源代码模式可以修改标签和属性
 - **文件原样保存**：打开、不改、关闭，文件逐字节不变；换行符（LF / CRLF）、缩进、表格对齐都不会被「格式化」
 - **源代码模式** `⌘/`、**文件 / 大纲侧边栏** `⇧⌘L`、**专注模式** `F8`、**打字机模式** `F9`
 - **快速打开** `⌘P` 与 **命令面板** `⇧⌘P`：所有菜单命令都能搜到
@@ -155,7 +150,7 @@ AI 在 Capydown 里只做两件事，都在发布前用到。默认不开启，�
 ## 本地优先
 
 - 文章就是你硬盘上的 `.md` 文件，任意文件夹都可以作为工作区；没有账号，没有云同步
-- 图片就在文档旁边的 `assets/` 里，整个文件夹放进 Git、网盘，或用 Typora、Obsidian 打开都没问题
+- 图片就在文档旁边的 `assets/` 里，整个文件夹放进 Git、网盘，也可以用其他 Markdown 编辑器打开
 - AI 请求从你的电脑直接发到你选择的服务商；API Key 只保存在本机的应用配置里
 - 应用里没有统计和追踪代码
 
@@ -173,12 +168,10 @@ macOS 下的 `⌘` 在 Windows / Linux 上是 `Ctrl`，`⌥` 是 `Alt`。完整�
 | 行内代码 | `⌘E` | 超链接 | `⌥⌘K` |
 | 复制到公众号 | `⇧⌘C` | 偏好设置 | `⌘,` |
 
-## 已知差距
+## 当前限制
 
-Capydown 是「Typora 式」的编辑器，但不是 Typora。目前还有这些不足：
-
-- 表格在光标进入后以 Markdown 源码编辑，没有表格控件
-- 数学公式和 HTML 块按源码显示，不做渲染
+- 调整表格列对齐方式时，需要在源代码模式编辑分隔行
+- 编辑区里的数学公式按源码显示
 - 从网页粘贴富文本时按纯文本插入，不会转成 Markdown
 - 公众号预览只跟随编辑区滚动（单向同步）
 - 只能复制到剪贴板，还不能直接存进公众号草稿箱
@@ -190,12 +183,6 @@ Capydown 是「Typora 式」的编辑器，但不是 Typora。目前还有这些
 <summary><b>我用的是 Slothdown / LazyBox，要做什么？</b></summary>
 
 什么都不用做。Slothdown 和 LazyBox 都是 Capydown 的旧名字。安装新版后第一次启动，会把最近一个旧版本（先找 Slothdown，没有再找 LazyBox）的偏好设置、AI 配置、工作区列表复制到新的配置目录（旧目录保留，不删除）；文章在你自己的文件夹里，不受影响，默认工作区也继续用原来的文件夹。确认一切正常后，可以删掉旧的 `Slothdown.app` / `LazyBox.app`。
-</details>
-
-<details>
-<summary><b>和 Typora 是什么关系？</b></summary>
-
-没有关系。Capydown 是独立的开源项目，只是写作体验以 Typora 为参照。如果你不写公众号，Typora 依然是很好的选择。
 </details>
 
 <details>
@@ -230,7 +217,7 @@ Capydown 的公众号排版能力来自 [doocs/md](https://github.com/doocs/md)�
 
 ## 路线图
 
-接下来计划：表格可视化编辑、公众号草稿箱直传（AppID / AppSecret）、数学公式渲染、从网页粘贴转 Markdown、macOS 签名与公证、Windows / Linux 实机测试。详见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
+接下来计划改进表格列对齐设置，支持公众号草稿箱直传（AppID / AppSecret）、数学公式渲染、从网页粘贴转 Markdown、macOS 签名与公证、Windows / Linux 实机测试。详见 [docs/ROADMAP.md](./docs/ROADMAP.md)。
 
 ## 开发
 

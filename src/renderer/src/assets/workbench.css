@@ -465,7 +465,45 @@
   font-size: 0.9em;
 }
 
-/* 表格 / mermaid 等块部件 */
+/* The cells wrap CodeMirror text so selection, IME and undo use document offsets. */
+.lb-editor .cm-live-preview .cm-line.cm-lp-table-row {
+  display: grid;
+  grid-template-columns: repeat(var(--lb-table-columns), minmax(0, 1fr));
+  min-width: calc(var(--lb-table-columns) * 5em);
+  position: relative;
+  padding: 0;
+  border-left: 1px solid var(--lb-border-strong);
+  border-bottom: 1px solid var(--lb-border-strong);
+  font-size: 0.94em;
+  line-height: 1.6;
+}
+
+.lb-editor .cm-line.cm-lp-table-header {
+  border-top: 1px solid var(--lb-border-strong);
+  background: var(--lb-stripe);
+  color: var(--lb-fg-strong);
+  font-weight: 600;
+}
+
+.lb-editor .cm-lp-table-cell {
+  min-width: 0;
+  min-height: 2.25em;
+  padding: 0.32em 0.5em;
+  border-right: 1px solid var(--lb-border-strong);
+  overflow-wrap: anywhere;
+}
+
+.lb-editor .cm-lp-table-row > br {
+  position: absolute;
+}
+
+.lb-editor .cm-lp-table-syntax {
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+}
+
+/* Mermaid 块部件 */
 .lb-editor .cm-lp-block {
   padding: 0.5em 0 0.6em;
   cursor: text;
@@ -475,40 +513,10 @@
   overflow-x: auto;
 }
 
-.lb-editor .cm-lp-table table {
-  border-collapse: collapse;
-  min-width: 60%;
-  font-size: 0.94em;
-  line-height: 1.6;
-}
-
-.lb-editor .cm-lp-table th,
-.lb-editor .cm-lp-table td {
-  border: 1px solid var(--lb-border-strong);
-  padding: 6px 13px;
-}
-
-.lb-editor .cm-lp-table th {
-  font-weight: 600;
-  color: var(--lb-fg-strong);
-  background: var(--lb-stripe);
-}
-
-.lb-editor .cm-lp-table tr:nth-child(2n) td {
-  background: var(--lb-stripe);
-}
-
-.lb-editor .cm-lp-table code {
-  font-family: var(--lb-mono);
-  font-size: 0.88em;
-  background: var(--lb-inline-code-bg);
-  padding: 0.1em 0.3em;
-  border-radius: 3px;
-}
-
-.lb-editor .cm-live-preview .cm-line.cm-lp-table-src {
-  font-family: var(--lb-mono);
-  font-size: 0.86em;
+.lb-editor .cm-lp-table:has(.cm-lp-table-selected) {
+  outline: 2px solid var(--lb-muted);
+  outline-offset: -2px;
+  background: var(--lb-active);
 }
 
 .lb-editor .cm-lp-mermaid {
@@ -535,6 +543,47 @@
   font-size: 0.86em;
   color: var(--lb-muted);
 }
+
+/* Raw HTML uses the document typography. Only the supported presentational
+   attributes survive sanitizing, including align and the dimensions of images. */
+.lb-editor .cm-lp-html-preview {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.lb-editor .cm-lp-html-preview img,
+.lb-editor .cm-lp-html-inline img:not(.cm-widgetBuffer) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  max-height: 72vh;
+  object-fit: contain;
+}
+
+.lb-editor .cm-lp-html-preview [align="center" i],
+.lb-editor .cm-lp-html-preview center,
+.lb-editor .cm-lp-html-group[align="center"] { text-align: center; }
+.lb-editor .cm-lp-html-preview [align="right" i] { text-align: right; }
+.lb-editor .cm-lp-html-preview [align="left" i] { text-align: left; }
+.lb-editor .cm-lp-html-preview strong,
+.lb-editor .cm-lp-html-preview b { font-weight: 700; }
+.lb-editor .cm-lp-html-preview p { margin: 0.3em 0; }
+.lb-editor .cm-lp-html-preview pre { white-space: pre-wrap; }
+.lb-editor .cm-lp-html-preview table { border-collapse: collapse; max-width: 100%; }
+.lb-editor .cm-lp-html-preview td,
+.lb-editor .cm-lp-html-preview th { border: 1px solid var(--lb-border); padding: 0.3em 0.55em; }
+.lb-editor .cm-lp-html-preview code,
+.lb-editor .cm-lp-html-preview kbd,
+.lb-editor kbd.cm-lp-html-inline,
+.lb-editor code.cm-lp-html-inline { font: 0.9em var(--lb-mono); background: var(--lb-inline-code-bg); border-radius: 3px; padding: 0.08em 0.2em; }
+.lb-editor .cm-lp-html-preview :is(h1, h2, h3, h4, h5, h6) { font-weight: 700; }
+.lb-editor .cm-lp-html-preview h1 { font-size: 2em; }
+.lb-editor .cm-lp-html-preview h2 { font-size: 1.5em; }
+.lb-editor .cm-lp-html-preview ul { list-style: disc inside; }
+.lb-editor .cm-lp-html-preview ol { list-style: decimal inside; }
+.lb-editor .cm-lp-html-literal { font: 0.86em var(--lb-mono); color: var(--lb-muted); white-space: pre-wrap; }
 
 /* ------------------------------------------------------------------ 专注 / 打字机 / AI */
 

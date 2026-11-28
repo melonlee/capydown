@@ -1,22 +1,26 @@
 <script setup lang="ts">
 /**
  * 极简标题栏（macOS hiddenInset）：居中显示文档名，未保存时带小圆点；
- * 点击文档名可直接重命名。右侧只有一个低调的「公众号」开关。
+ * 点击文档名可直接重命名，在表格中编辑时显示结构操作。
  */
 import { useWorkbenchStore } from '@renderer/stores/workbench'
 import { APP_NAME } from '../../../../shared/brand'
-import { Smartphone } from 'lucide-vue-next'
+import { ChevronDown, Smartphone, Table2 } from 'lucide-vue-next'
+import { TABLE_LABELS, TABLE_MENU_GROUPS, type TableAvailability, type TableCommand } from '../../../../shared/table-actions'
 
-const props = defineProps<{ renaming: boolean }>()
+const props = defineProps<{ renaming: boolean, tableActions: TableAvailability | null }>()
 const emit = defineEmits<{
   'update:renaming': [value: boolean]
   'rename': [name: string]
   'toggleWechat': []
+  'tableAction': [command: TableCommand]
+  'focusEditor': []
 }>()
 
 const wb = useWorkbenchStore()
 const input = ref<HTMLInputElement>()
 const draft = ref('')
+let tableActionChosen = false
 const isMac = /Mac/i.test(navigator.userAgent)
 
 watch(() => props.renaming, async (on) => {
@@ -38,6 +42,20 @@ function commit() {
 function startRename() {
   if (wb.docPath)
     emit('update:renaming', true)
+}
+
+function chooseTableAction(action: TableCommand) {
+  tableActionChosen = true
+  emit('tableAction', action)
+}
+
+function onMenuClose(event: Event) {
+  // A command returns focus to its cell. Escape returns focus to the menu trigger.
+  if (tableActionChosen) {
+    event.preventDefault()
+    nextTick(() => emit('focusEditor'))
+  }
+  tableActionChosen = false
 }
 </script>
 
@@ -65,6 +83,31 @@ function startRename() {
       </template>
     </div>
     <div class="lb-titlebar-right no-drag">
+      <DropdownMenu v-if="tableActions" :modal="false">
+        <DropdownMenuTrigger as-child>
+          <button class="lb-chip" type="button" aria-label="表格操作">
+            <Table2 :size="14" /><span>表格</span><ChevronDown :size="12" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" @close-auto-focus="onMenuClose">
+          <template v-for="group in TABLE_MENU_GROUPS" :key="group.actions[0]">
+            <DropdownMenuSub v-if="group.label">
+              <DropdownMenuSubTrigger>{{ group.label }}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem v-for="action in group.actions" :key="action" :disabled="!tableActions[action]" @select="chooseTableAction(action)">
+                  {{ TABLE_LABELS[action] }}
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <template v-else>
+              <DropdownMenuSeparator v-if="group.actions[0] === 'moveTableUp'" />
+              <DropdownMenuItem v-for="action in group.actions" :key="action" :disabled="!tableActions[action]" @select="chooseTableAction(action)">
+                {{ TABLE_LABELS[action] }}
+              </DropdownMenuItem>
+            </template>
+          </template>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <button
         class="lb-chip"
         :class="{ 'is-active': wb.wechatOpen }"

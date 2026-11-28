@@ -6,10 +6,14 @@
  */
 import type { MarkdownEditor } from '@renderer/editor'
 import type { FileNode } from '@renderer/types'
-import { useStore } from '@renderer/stores'
+import { useStore, useWorkspaceStore } from '@renderer/stores'
 import { useFileTreeStore } from '@renderer/stores/fileTree'
 import { useWorkbenchStore } from '@renderer/stores/workbench'
+import emitter from '../utils/event'
 
+let navigation = 0
+let pendingWorkspaceChange: number | undefined
+let saving: Promise<boolean> | undefined
 const SAVE_DELAY = 600
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -35,27 +39,37 @@ export function useDocument() {
   const store = useStore()
   const fileTree = useFileTreeStore()
   const wb = useWorkbenchStore()
+  const workspace = useWorkspaceStore()
 
   const editor = () => store.editor as unknown as MarkdownEditor | null
 
-  async function flushSave(): Promise<boolean> {
-    clearTimeout(saveTimer)
+  async function writeDirtyDocument() {
     const ed = editor()
-    if (!ed || !wb.dirty || !wb.docPath || store.currentFileType !== 'markdown')
-      return true
     const path = wb.docPath
-    const content = ed.getValue()
-    wb.saving = true
-    try {
-      const ok = await fileTree.updateFileContent(path, content)
-      // 保存期间用户可能又改了内容，只有内容一致时才算「已保存」
-      if (ok && path === wb.docPath && ed.getValue() === content)
+    if (!ed || !path || store.currentFileType !== 'markdown')
+      return true
+    while (wb.dirty && wb.docPath === path && editor() === ed) {
+      const content = ed.getValue()
+      if (!await fileTree.updateFileContent(path, content))
+        return false
+      if (wb.docPath === path && editor() === ed && ed.getValue() === content)
         wb.dirty = false
-      return !!ok
     }
-    finally {
+    return true
+  }
+
+  function flushSave(): Promise<boolean> {
+    clearTimeout(saveTimer)
+    if (saving)
+      return saving
+    if (!wb.dirty)
+      return Promise.resolve(true)
+    wb.saving = true
+    saving = writeDirtyDocument().finally(() => {
       wb.saving = false
-    }
+      saving = undefined
+    })
+    return saving
   }
 
   function markDirty() {
@@ -73,64 +87,135 @@ export function useDocument() {
       localStorage.setItem(`lb-last-file:${ws}`, path)
   }
 
-  async function openNode(node: FileNode) {
-    if (node.type !== 'file')
-      return
-    await flushSave()
-    fileTree.selectNode(node)
-    const type = fileTypeOf(node.name)
-    store.currentFileType = type
-    store.currentFilePath = node.path
+  async function loadNode(node: FileNode, request: number) {
     const ed = editor()
-    let content = ''
-    if (type === 'markdown' || type === 'other') {
-      try {
-        content = await fileTree.readFileContent(node.path)
+    if (!ed || node.type !== 'file' || request !== navigation)
+      return false
+    const type = fileTypeOf(node.name)
+    fileTree.selectNode(node)
+    try {
+      const content = type === 'markdown' || type === 'other' ? await fileTree.readFileContent(node.path) : ''
+      if (request !== navigation || ed !== editor())
+        return false
+      if (wb.dirty && !await flushSave()) {
+        if (request === navigation)
+          fileTree.selectNode(fileTree.findNodeByPath(fileTree.fileTree, wb.docPath))
+        return false
       }
-      catch {
-        toast.error('无法读取该文件')
-      }
+      if (request !== navigation || ed !== editor())
+        return false
+      store.currentFileType = type
+      store.currentFilePath = node.path
+      wb.docPath = node.path
+      ed.loadDocument(content)
+      wb.dirty = false
+      if (type === 'markdown')
+        remember(node.path)
+      loadedTick.value++
+      if (type === 'markdown' || type === 'other')
+        ed.focus()
+      return true
     }
-    ed?.loadDocument(content)
-    wb.docPath = node.path
-    wb.dirty = false
-    if (type === 'markdown')
-      remember(node.path)
-    loadedTick.value++
-    if (type === 'markdown' || type === 'other')
-      ed?.focus()
+    catch {
+      if (request === navigation) {
+        fileTree.selectNode(fileTree.findNodeByPath(fileTree.fileTree, wb.docPath))
+        toast.error(`无法读取文件：${node.name}`)
+      }
+      return false
+    }
   }
 
-  async function openPath(path: string) {
-    const node = fileTree.findNodeByPath(fileTree.fileTree, path)
-    if (node)
-      await openNode(node)
-    return !!node
+  async function openNode(node: FileNode): Promise<boolean> {
+    if (node.type !== 'file')
+      return false
+    const request = ++navigation
+    if (node.path === wb.docPath) {
+      fileTree.selectNode(node)
+      return true
+    }
+    return loadNode(node, request)
   }
 
-  /** 工作区载入后：恢复上次打开的文件，否则打开第一篇 Markdown */
+  async function openPath(path: string, revealFolder = false) {
+    const request = ++navigation
+    if (path && path === wb.docPath) {
+      fileTree.selectNode(fileTree.findNodeByPath(fileTree.fileTree, path))
+      return true
+    }
+    if (revealFolder && path === fileTree.currentWorkspacePath) {
+      wb.sidebarTab = 'files'
+      wb.sidebarOpen = true
+      return true
+    }
+    const node = await fileTree.findPath(path)
+    if (request !== navigation)
+      return false
+    if (revealFolder && node?.type === 'folder') {
+      wb.sidebarTab = 'files'
+      wb.sidebarOpen = true
+      fileTree.selectNode(node)
+      emitter.emit('reveal-folder', node.id)
+      await fileTree.loadChildren(node)
+      return true
+    }
+    return node ? loadNode(node, request) : false
+  }
+
   async function openInitial() {
-    const ws = fileTree.currentWorkspacePath
-    const last = ws ? localStorage.getItem(`lb-last-file:${ws}`) : null
-    if (last && await openPath(last))
+    const request = ++navigation
+    const last = localStorage.getItem(`lb-last-file:${fileTree.currentWorkspacePath}`)
+    const lastNode = last && await fileTree.findPath(last)
+    if (lastNode && await loadNode(lastNode, request))
       return
-    const first = allFiles().find(n => fileTypeOf(n.name) === 'markdown')
-    if (first)
-      await openNode(first)
-  }
-
-  function allFiles(): FileNode[] {
-    const out: FileNode[] = []
-    const walk = (nodes: FileNode[]) => {
-      for (const n of nodes) {
-        if (n.type === 'file')
-          out.push(n)
-        if (n.children)
-          walk(n.children)
+    const queue = [...fileTree.fileTree]
+    // 优先打开根目录下的文章，只有没有文章时才逐层查找。
+    let first = queue.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
+    for (let i = 0; !first && i < queue.length && request === navigation; i++) {
+      if (queue[i].type !== 'folder')
+        continue
+      const children = await fileTree.loadChildren(queue[i], false)
+      first = children.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
+      for (const child of children) {
+        if (child.type === 'folder')
+          queue.push(child)
       }
     }
-    walk(fileTree.fileTree)
-    return out
+    if (first)
+      await loadNode(first, request)
+  }
+
+  async function changeWorkspace(id: string | null) {
+    if (id === workspace.currentWorkspaceId) {
+      // 保存期间重新选择原工作区，取消之前尚未生效的切换。
+      if (navigation === pendingWorkspaceChange)
+        ++navigation
+      return
+    }
+    const request = ++navigation
+    pendingWorkspaceChange = request
+    try {
+      if (wb.dirty && !await flushSave()) return
+      if (request !== navigation) return
+      if (id)
+        workspace.setCurrentWorkspace(id)
+      else
+        workspace.closeCurrentWorkspace()
+    }
+    finally {
+      if (pendingWorkspaceChange === request)
+        pendingWorkspaceChange = undefined
+    }
+  }
+
+  function resetDocument() {
+    ++navigation
+    clearTimeout(saveTimer)
+    wb.dirty = false
+    wb.docPath = ''
+    store.currentFilePath = ''
+    store.currentFileType = 'markdown'
+    editor()?.loadDocument('')
+    loadedTick.value++
   }
 
   /** 文件被重命名 / 移动后，更新当前文档路径 */
@@ -150,15 +235,9 @@ export function useDocument() {
   /** 当前文件被删除 */
   function closeIfDeleted(path: string) {
     if (wb.docPath === path || wb.docPath.startsWith(`${path}/`)) {
-      clearTimeout(saveTimer)
-      wb.dirty = false
-      wb.docPath = ''
-      store.currentFilePath = ''
-      store.currentFileType = 'markdown'
-      editor()?.loadDocument('')
-      loadedTick.value++
+      resetDocument()
     }
   }
 
-  return { flushSave, markDirty, openNode, openPath, openInitial, allFiles, pathChanged, closeIfDeleted, recentFiles }
+  return { flushSave, markDirty, openNode, openPath, openInitial, changeWorkspace, resetDocument, pathChanged, closeIfDeleted, recentFiles }
 }
