@@ -88,7 +88,7 @@ linux:
   desktop:
     Name: Capydown
     GenericName: Markdown 编辑器
-    Comment: 把一瞬，写成很久。
+    Comment: 文字落下，时光便有了回声。
   target:
     - AppImage
     - deb

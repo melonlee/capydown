@@ -25,6 +25,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
   })
 
   const readyWorkspace = ref('')
+  const readyWorkspaceRevision = ref(0)
   const indexing = ref(false)
   let generation = 0
   const pending = new Map<string, Promise<FileNode[]>>()
@@ -52,6 +53,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
       }
       fileTree.value = children
       readyWorkspace.value = dir
+      readyWorkspaceRevision.value++
       return fileTree.value
     }).finally(() => {
       if (pending.get(dir) === request)
@@ -128,7 +130,16 @@ export const useFileTreeStore = defineStore('fileTree', () => {
   }
 
   async function rootNodes() {
-    return pending.get(currentWorkspacePath.value) ?? fileTree.value
+    const workspacePath = currentWorkspacePath.value
+    const request = pending.get(workspacePath)
+    if (request)
+      return request
+    // A caller can arrive in the same tick as the workspace watcher. Ensure
+    // it waits for the new root instead of observing the previous workspace's
+    // in-memory tree.
+    if (workspacePath && readyWorkspace.value !== workspacePath)
+      return readLevel()
+    return fileTree.value
   }
 
   function indexWorkspace() {
@@ -398,6 +409,7 @@ export const useFileTreeStore = defineStore('fileTree', () => {
     fileTree,
     selectedNode,
     readyWorkspace,
+    readyWorkspaceRevision,
     indexing,
     indexWorkspace,
     loadChildren,

@@ -5,14 +5,17 @@
  * 正文可原位编辑，光标进入语法标记时再显示相应源码。
  */
 import type { Extension, Range, SelectionRange } from '@codemirror/state'
-import type { SyntaxNode } from '@lezer/common'
 import { syntaxTree } from '@codemirror/language'
 import { EditorState, Facet, Prec, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view'
 import { deleteInlineBoundary } from './format'
-import { blockHtmlWidget, collapseHtmlSource, deleteHtmlBoundary, htmlContainers, type HtmlPreviewOptions, inlineHtmlRanges, insideHtmlSource } from './html-preview'
+import { blockHtmlWidget, editableHtmlBlock, editableHtmlFallback, htmlContainers, type HtmlPreviewOptions, inlineHtmlRanges, insideHtmlSource, renderedEntity } from './html-preview'
+import { deleteHtmlBoundary, htmlEditing, htmlTag } from './html-editing'
 import { frontMatterLength } from './markdown-utils'
 import { tableEditing } from './table-editing'
+import { tableMouseSelection } from './table-pointer'
+
+type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
 
 export interface LivePreviewConfig extends HtmlPreviewOptions {
   /** 渲染 mermaid 图，返回 SVG 字符串 */
@@ -32,7 +35,7 @@ export const livePreviewConfig = Facet.define<LivePreviewConfig, LivePreviewConf
 function placeCursor(view: EditorView, dom: HTMLElement, offset = 0) {
   try {
     const pos = view.posAtDOM(dom) + offset
-    view.dispatch({ selection: { anchor: Math.min(pos, view.state.doc.length) }, scrollIntoView: false })
+    view.dispatch({ selection: { anchor: Math.min(pos, view.state.doc.length) }, userEvent: 'select.pointer' })
     view.focus()
   }
   catch {}
@@ -116,34 +119,47 @@ class BulletWidget extends WidgetType {
 }
 
 class CheckboxWidget extends WidgetType {
-  constructor(readonly checked: boolean) {
+  constructor(readonly from: number, readonly checked: boolean, readonly disabled: boolean) {
     super()
   }
 
-  eq(other: CheckboxWidget) {
-    return other.checked === this.checked
+  eq(other: CheckboxWidget): boolean {
+    return other.from === this.from && other.checked === this.checked && other.disabled === this.disabled
   }
 
-  toDOM(view: EditorView) {
+  updateDOM(box: HTMLInputElement, _view: EditorView, previous: CheckboxWidget): boolean {
+    if (previous.from !== this.from) return false
+    box.checked = this.checked
+    box.disabled = this.disabled
+    return true
+  }
+
+  toDOM(view: EditorView): HTMLInputElement {
     const box = document.createElement('input')
     box.type = 'checkbox'
     box.className = 'cm-lp-task'
     box.checked = this.checked
+    box.disabled = this.disabled
+    box.setAttribute('aria-label', '切换任务完成状态')
     box.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      const pos = view.posAtDOM(box)
-      const text = view.state.doc.sliceString(pos, pos + 3)
-      if (!/^\[[ xX]\]$/.test(text))
+      if (e.button === 0) e.preventDefault()
+    })
+    // The browser activates a checkbox on click or Space, after the press
+    // has finished. The source position belongs to this particular task.
+    box.addEventListener('change', () => {
+      const state = view.state
+      const marker = syntaxTree(state).resolveInner(this.from, 1)
+      if (!view.contentDOM.contains(box) || state.readOnly || marker.name !== 'TaskMarker' || marker.from !== this.from)
         return
       view.dispatch({
-        changes: { from: pos + 1, to: pos + 2, insert: this.checked ? ' ' : 'x' },
+        changes: { from: marker.from + 1, to: marker.to - 1, insert: box.checked ? 'x' : ' ' },
         userEvent: 'input.toggleTask',
       })
     })
     return box
   }
 
-  ignoreEvent() {
+  ignoreEvent(): boolean {
     return true
   }
 }
@@ -216,12 +232,12 @@ class MermaidWidget extends WidgetType {
 // ---------------------------------------------------------------------------
 
 const setPointerSelecting = StateEffect.define<boolean>()
-const pointerSelecting = StateField.define<boolean>({
-  create: () => false,
+const pointerSelecting = StateField.define<EditorState | null>({
+  create: () => null,
   update(value, tr) {
     for (const e of tr.effects) {
       if (e.is(setPointerSelecting))
-        value = e.value
+        value = e.value ? value ?? tr.startState : null
     }
     return value
   },
@@ -231,27 +247,31 @@ const pointerTracker = ViewPlugin.fromClass(class {
   releaseTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(readonly view: EditorView) {
-    view.contentDOM.addEventListener('mousedown', this.down)
-    document.addEventListener('mouseup', this.up, true)
+    view.contentDOM.addEventListener('mousedown', this.down, true)
+    view.contentDOM.ownerDocument.addEventListener('mouseup', this.up, true)
+    view.contentDOM.ownerDocument.defaultView?.addEventListener('blur', this.up)
   }
 
-  down = (e: MouseEvent) => {
+  down = (e: MouseEvent): void => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || (e.target instanceof Element && e.target.closest('input, button, [contenteditable="false"]')))
+      return
     clearTimeout(this.releaseTimer)
-    if (e.button === 0 && !e.metaKey && !e.ctrlKey)
-      this.view.dispatch({ effects: setPointerSelecting.of(true) })
+    this.view.dispatch({ effects: setPointerSelecting.of(true) })
   }
 
-  up = () => {
+  up = (): void => {
     if (this.view.state.field(pointerSelecting, false)) {
       // 等 CodeMirror 处理完这次点击的选区后再解冻
+      clearTimeout(this.releaseTimer)
       this.releaseTimer = setTimeout(() => this.view.dispatch({ effects: setPointerSelecting.of(false) }), 0)
     }
   }
 
-  destroy() {
+  destroy(): void {
     clearTimeout(this.releaseTimer)
-    this.view.contentDOM.removeEventListener('mousedown', this.down)
-    document.removeEventListener('mouseup', this.up, true)
+    this.view.contentDOM.removeEventListener('mousedown', this.down, true)
+    this.view.contentDOM.ownerDocument.removeEventListener('mouseup', this.up, true)
+    this.view.contentDOM.ownerDocument.defaultView?.removeEventListener('blur', this.up)
   }
 })
 
@@ -467,7 +487,7 @@ function previewRanges(state: EditorState, block?: BlockRange): Range<Decoration
           const checked = /x/i.test(text(from, to))
           const task = node.parent
           if (!editingMark(from, to, true))
-            add(Decoration.replace({ widget: new CheckboxWidget(checked) }), from, to)
+            add(Decoration.replace({ widget: new CheckboxWidget(from, checked, state.readOnly) }), from, to)
           if (checked && task && task.to > to)
             add(Decoration.mark({ class: 'cm-lp-task-done' }), to, task.to)
           return
@@ -508,6 +528,11 @@ function previewRanges(state: EditorState, block?: BlockRange): Range<Decoration
           lineClass(from, to, 'cm-lp-code cm-lp-code-indented')
           return false
         }
+        case 'Entity': {
+          const entity = renderedEntity(text(from, to))
+          if (entity) add(entity, from, to)
+          return false
+        }
         case 'HTMLTag': {
           const parent = node.parent
           if (parent?.getChild('HTMLTag')?.from === from)
@@ -515,23 +540,35 @@ function previewRanges(state: EditorState, block?: BlockRange): Range<Decoration
           return false
         }
         case 'HTMLBlock': {
-          if (insideHtmlSource(sel, from, to)) {
-            lineClass(from, to, 'cm-lp-html')
-          }
-          else if (state.field(htmlContainers, false)?.tags.has(from)) {
-            add(Decoration.replace({ block: true }), from, to)
+          const wrapper = state.field(htmlContainers, false)?.tags.get(from)
+          if (wrapper) {
+            add(wrapper, from, to)
           }
           else {
-            const first = doc.lineAt(from)
-            const widget = blockHtmlWidget(state, node, config)
-            // Keep list and quote prefixes outside the replaced range.
-            add(Decoration.replace({ widget, block: first.from === from || !text(first.from, from).trim() }), from, to)
+            const editable = editableHtmlBlock(state, node, config)
+            if (editable) {
+              decos.push(...editable)
+            }
+            else if (insideHtmlSource(sel, from, to)) {
+              // Incomplete or non-whitelisted HTML stays directly editable
+              // while focused. Its tags remain inert and are hidden only for
+              // the duration of this editing state.
+              decos.push(...editableHtmlFallback(state, node))
+            }
+            else {
+              const first = doc.lineAt(from)
+              const widget = blockHtmlWidget(state, node, config)
+              // Keep list and quote prefixes outside the replaced range.
+              add(Decoration.replace({ widget, block: first.from === from || !text(first.from, from).trim() }), from, to)
+            }
           }
           return false
         }
+        case 'Comment':
         case 'CommentBlock':
+        case 'ProcessingInstruction':
         case 'ProcessingInstructionBlock': {
-          lineClass(from, to, 'cm-lp-html')
+          add(htmlTag('syntax'), from, to)
           return false
         }
         case 'LinkReference': {
@@ -551,30 +588,40 @@ export function buildLivePreviewDecorations(state: EditorState): DecorationSet {
 
 /** A selection can reveal syntax only in a Markdown block that contains it. */
 function selectedBlock(state: EditorState, range: SelectionRange): BlockRange | null {
-  const first = state.doc.lineAt(range.from)
-  const node = syntaxTree(state).topNode.childAfter(first.from)
-  if (!node || node.from > first.to)
+  const top = syntaxTree(state).topNode
+  // Include a block that ends or begins exactly at a selection boundary.
+  const first = top.childAfter(range.from - 1)
+  const last = top.childBefore(range.to + 1)
+  if (!first || !last || first.from > range.to || last.to < range.from)
     return null
-  const to = state.doc.lineAt(node.to).to
-  return range.to <= to ? { from: state.doc.lineAt(node.from).from, to } : null
+  return {
+    from: state.doc.lineAt(first.from).from,
+    to: state.doc.lineAt(last.to).to,
+  }
 }
 
 const livePreviewField = StateField.define<DecorationSet>({
   create: state => buildLivePreviewDecorations(state),
   update(deco, tr) {
-    const unfreeze = tr.effects.some(e => e.is(setPointerSelecting) && !e.value)
-    if (tr.state.field(pointerSelecting, false) && !tr.docChanged && !unfreeze)
+    const frozen = tr.state.field(pointerSelecting, false)
+    if (frozen && !tr.docChanged && !tr.reconfigured)
       return deco
-    if (tr.docChanged || unfreeze || tr.reconfigured || syntaxTree(tr.state) !== syntaxTree(tr.startState))
+    const previous = tr.startState.field(pointerSelecting, false) ?? tr.startState
+    if (tr.docChanged || tr.reconfigured || tr.state.doc !== previous.doc || syntaxTree(tr.state) !== syntaxTree(previous))
       return buildLivePreviewDecorations(tr.state)
-    if (tr.selection) {
-      const blocks = new Map<number, BlockRange>()
-      for (const range of [...tr.startState.selection.ranges, ...tr.selection.ranges]) {
+    if (!tr.state.selection.eq(previous.selection)) {
+      const blocks: BlockRange[] = []
+      const ranges = [...previous.selection.ranges, ...tr.state.selection.ranges].sort((a, b) => a.from - b.from)
+      for (const range of ranges) {
         const block = selectedBlock(tr.state, range)
-        if (block)
-          blocks.set(block.from, block)
+        if (!block) continue
+        const last = blocks.at(-1)
+        if (last && block.from <= last.to)
+          last.to = Math.max(last.to, block.to)
+        else
+          blocks.push(block)
       }
-      for (const block of blocks.values()) {
+      for (const block of blocks) {
         deco = deco.update({
           filterFrom: block.from,
           filterTo: block.to,
@@ -614,11 +661,12 @@ export function livePreview(): Extension {
     Prec.high(keymap.of([
       { key: 'Backspace', run: view => deleteAtBoundary(view, true) },
       { key: 'Delete', run: view => deleteAtBoundary(view, false) },
-      { key: 'Escape', run: collapseHtmlSource },
     ])),
     tableEditing,
+    tableMouseSelection,
     htmlContainers,
     livePreviewField,
+    htmlEditing(state => state.field(livePreviewField)),
     EditorView.editorAttributes.of({ class: 'cm-live-preview' }),
   ]
 }

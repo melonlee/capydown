@@ -647,8 +647,8 @@ watch(() => wb.wechatOpen, async (open) => {
 
 // 新工作区先清除旧文档；根目录和编辑器就绪后恢复该工作区的文档。
 watch(() => fileTree.currentWorkspacePath, () => doc.resetDocument(), { flush: 'sync' })
-watch([editorRef, () => fileTree.readyWorkspace], ([ed, workspacePath]) => {
-  if (ed && workspacePath)
+watch([editorRef, () => fileTree.readyWorkspaceRevision], ([ed]) => {
+  if (ed && fileTree.readyWorkspace && fileTree.readyWorkspace === fileTree.currentWorkspacePath)
     void doc.openInitial().finally(markAppReady)
 })
 
@@ -782,9 +782,6 @@ onBeforeUnmount(() => {
     <div class="lb-column">
       <TitleBar
         v-model:renaming="renaming"
-        :table-actions="tableActions"
-        @focus-editor="editor?.focus()"
-        @table-action="action => runCommand(`table.${action}`)"
         :class="{ 'has-traffic-lights': !wb.sidebarOpen }"
         @rename="renameCurrent"
         @toggle-wechat="runCommand('view.wechat')"

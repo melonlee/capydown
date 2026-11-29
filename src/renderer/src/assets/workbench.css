@@ -471,6 +471,8 @@
   grid-template-columns: repeat(var(--lb-table-columns), minmax(0, 1fr));
   min-width: calc(var(--lb-table-columns) * 5em);
   position: relative;
+  overflow: visible;
+  isolation: isolate;
   padding: 0;
   border-left: 1px solid var(--lb-border-strong);
   border-bottom: 1px solid var(--lb-border-strong);
@@ -485,7 +487,23 @@
   font-weight: 600;
 }
 
+/* The full-table range already has a continuous surface. Suppress CM's
+ * second selection layer, whose rectangles follow the raw Markdown lines. */
+.lb-editor .cm-editor:has(.cm-lp-table-selected) .cm-selectionLayer,
+.lb-editor .cm-editor:has(.cm-lp-table-row-has-selection) .cm-cursorLayer {
+  visibility: hidden;
+}
+
+.lb-editor .cm-editor .cm-content .cm-lp-table-selected::selection,
+.lb-editor .cm-editor .cm-content .cm-lp-table-selected *::selection {
+  background: transparent !important;
+}
+
+.lb-editor .cm-editor:has(.cm-lp-table-row-has-selection) .cm-content { caret-color: transparent; }
+
 .lb-editor .cm-lp-table-cell {
+  position: relative;
+  display: block;
   min-width: 0;
   min-height: 2.25em;
   padding: 0.32em 0.5em;
@@ -493,6 +511,38 @@
   overflow-wrap: anywhere;
 }
 
+.lb-editor .cm-lp-table-row.cm-lp-table-row-has-selection::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block: 0 -1px;
+  left: var(--lb-table-selection-left);
+  width: var(--lb-table-selection-width);
+  box-sizing: border-box;
+  background: var(--lb-table-range-fill);
+  border-inline: 1px solid var(--lb-table-range-edge);
+  box-shadow: inset 2px 0 3px -3px var(--lb-muted), inset -2px 0 3px -3px var(--lb-muted);
+  pointer-events: none;
+}
+
+.lb-editor .cm-lp-table-row.cm-lp-table-selection-top::after {
+  border-top: 1px solid var(--lb-table-range-edge);
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+}
+
+.lb-editor .cm-lp-table-row.cm-lp-table-selection-bottom::after {
+  border-bottom: 1px solid var(--lb-table-range-edge);
+  border-bottom-left-radius: 3px;
+  border-bottom-right-radius: 3px;
+}
+
+.lb-editor .cm-lp-table-header .cm-lp-table-cell[data-column="0"] {
+  padding-left: calc(1.6em + 5px);
+}
+
+/* CodeMirror inserts a zero-width caret anchor beside an inline widget. */
+.lb-editor .cm-lp-table-row > .cm-widgetBuffer,
 .lb-editor .cm-lp-table-row > br {
   position: absolute;
 }
@@ -503,6 +553,132 @@
   color: transparent;
 }
 
+.lb-editor .cm-lp-table-handle {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  z-index: 2;
+  display: grid;
+  width: 1.6em;
+  height: 1.6em;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--lb-muted);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+}
+
+@media (hover: hover) {
+  .lb-editor .cm-lp-table:not(:hover):not(:focus-within):not(:has(.cm-lp-table-selected)) .cm-lp-table-handle {
+    opacity: 0;
+  }
+}
+
+.lb-editor .cm-lp-table-handle svg,
+.cm-lp-table-corner-menu svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.lb-editor .cm-lp-table-handle:hover,
+.lb-editor .cm-lp-table-handle:focus-visible,
+.lb-editor .cm-lp-table-handle[aria-expanded="true"] {
+  border-color: var(--lb-table-range-edge);
+  background: var(--lb-popover-bg);
+  color: var(--lb-fg-strong);
+  box-shadow: 0 1px 3px var(--lb-focus-ring);
+}
+
+.lb-editor .cm-lp-table-handle:focus-visible {
+  outline: 2px solid var(--lb-muted);
+  outline-offset: 1px;
+}
+
+.cm-lp-table-corner-menu {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(208px, calc(100vw - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border: 1px solid var(--lb-border-strong);
+  border-radius: 10px;
+  background: var(--lb-popover-bg);
+  box-shadow: var(--lb-shadow);
+  color: var(--lb-fg);
+  font: 13px/1.4 var(--lb-ui-font);
+  user-select: none;
+}
+
+.cm-lp-table-menu-group:first-child {
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--lb-border);
+}
+
+.cm-lp-table-menu-group:last-child {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--lb-border);
+}
+
+.cm-lp-table-corner-label,
+.cm-lp-table-corner-item {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-lp-table-corner-label::-webkit-details-marker { display: none; }
+.cm-lp-table-corner-menu svg { color: var(--lb-muted); }
+.cm-lp-table-corner-label > svg:last-child { width: 12px; height: 12px; }
+.cm-lp-table-menu-axis[open] > summary svg:last-child { transform: rotate(90deg); }
+.cm-lp-table-menu-axis[open] { background: var(--lb-hover); border-radius: 6px; }
+.cm-lp-table-menu-axis[open] > .cm-lp-table-corner-item { padding-left: 20px; }
+.cm-lp-table-corner-item kbd { color: var(--lb-muted); font: 11px/1 var(--lb-ui-font); }
+
+.cm-lp-table-corner-label:hover,
+.cm-lp-table-corner-item:hover:not(:disabled),
+.cm-lp-table-corner-menu [role="menuitem"]:focus-visible {
+  color: var(--lb-fg-strong);
+  background: var(--lb-active);
+}
+
+.cm-lp-table-corner-menu [role="menuitem"]:focus-visible {
+  outline: 1px solid var(--lb-muted);
+  outline-offset: -1px;
+}
+
+.cm-lp-table-corner-item:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.cm-lp-table-corner-item[data-action="deleteTable"] { margin-top: 3px; }
+
 /* Mermaid 块部件 */
 .lb-editor .cm-lp-block {
   padding: 0.5em 0 0.6em;
@@ -510,13 +686,20 @@
 }
 
 .lb-editor .cm-lp-table {
+  --lb-table-range-fill: color-mix(in srgb, var(--lb-accent) 8%, transparent);
+  --lb-table-range-edge: color-mix(in srgb, var(--lb-muted) 65%, var(--lb-border));
   overflow-x: auto;
 }
 
 .lb-editor .cm-lp-table:has(.cm-lp-table-selected) {
-  outline: 2px solid var(--lb-muted);
-  outline-offset: -2px;
-  background: var(--lb-active);
+  border-radius: 3px;
+  outline: 1px solid var(--lb-table-range-edge);
+  outline-offset: -1px;
+  box-shadow: 0 1px 6px var(--lb-focus-ring);
+}
+
+.lb-editor .cm-line.cm-lp-table-selected {
+  background: var(--lb-table-range-fill);
 }
 
 .lb-editor .cm-lp-mermaid {
@@ -552,6 +735,59 @@
   overflow-wrap: anywhere;
   cursor: text;
 }
+
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-block {
+  overflow-wrap: anywhere;
+}
+
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-p { margin-block: 0.3em; }
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-pre { font-family: var(--lb-mono); white-space: pre-wrap; }
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-h1 { font-size: 2em; font-weight: 700; }
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-h2 { font-size: 1.5em; font-weight: 700; }
+.lb-editor .cm-live-preview .cm-line.cm-lp-html-h3 { font-size: 1.25em; font-weight: 700; }
+.lb-editor .cm-live-preview .cm-lp-html-grid {
+  max-width: 100%;
+  margin-block: 0.7em;
+  overflow-x: auto;
+  position: relative;
+}
+
+.lb-editor .cm-live-preview .cm-lp-html-grid > .cm-line {
+  display: grid;
+  grid-template-columns: repeat(var(--lb-html-columns), minmax(5em, 1fr));
+  white-space: normal;
+  padding: 0;
+}
+
+/* Caret buffers and replaced tag nodes are not grid cells. */
+.lb-editor .cm-lp-html-grid > .cm-line > :is(.cm-widgetBuffer, br, .cm-lp-html-grid-space, span[contenteditable="false"]:empty):not(.cm-lp-html-empty) {
+  position: absolute;
+  pointer-events: none;
+}
+
+.lb-editor .cm-lp-html-empty:not(.cm-lp-html-cell) {
+  display: inline-block;
+  min-width: 0.65em;
+  min-height: 1em;
+  vertical-align: text-bottom;
+  cursor: text;
+}
+
+.lb-editor .cm-live-preview .cm-lp-html-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 1.8em;
+  white-space: normal;
+  border: 1px solid var(--lb-border);
+  padding: 0.2em 0.45em;
+  overflow-wrap: anywhere;
+}
+.lb-editor .cm-live-preview .cm-lp-html-header { font-weight: 600; background: var(--lb-chrome-bg); }
+.lb-editor .cm-live-preview .cm-lp-html-align-left { text-align: left; }
+.lb-editor .cm-live-preview .cm-lp-html-align-center { text-align: center; }
+.lb-editor .cm-live-preview .cm-lp-html-align-right { text-align: right; }
 
 .lb-editor .cm-lp-html-preview img,
 .lb-editor .cm-lp-html-inline img:not(.cm-widgetBuffer) {

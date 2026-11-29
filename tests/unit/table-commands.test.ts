@@ -1,8 +1,20 @@
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { history, redo, undo } from '@codemirror/commands'
 import { EditorSelection, type EditorState, StateEffect, type TransactionSpec } from '@codemirror/state'
-import { describe, expect, it } from 'vitest'
+import { EditorView } from '@codemirror/view'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDocumentState } from '../../src/renderer/src/editor'
-import { tableCommandSpec, tableContext, type TableCommand } from '../../src/renderer/src/editor/table-commands'
+import { copySelectedTable, runTableCommand, tableCommandSpec, tableContext, type TableCommand } from '../../src/renderer/src/editor/table-commands'
+import { toast } from '../../src/renderer/src/utils/toast'
+
+vi.mock('../../src/renderer/src/utils/toast', () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
 
 function at(source: string, text: string): EditorState {
   const state = createDocumentState(source)
@@ -71,6 +83,110 @@ describe('table structure commands', () => {
     expect(selected.sliceDoc(selected.selection.main.from, selected.selection.main.to)).toBe('> | a | b |\n> | -- | -- |\n> | 1 | 2 |')
     expect(tableContext(selected)).toMatchObject({ selectedTable: true, can: { deleteTable: true, deleteColumn: false } })
     expect(apply(selected, 'deleteTable').sliceDoc()).toBe('before\n\nafter')
+  })
+
+  describe('whole-table clipboard', () => {
+    const table = '| **bold** | [link](https://example.com) |\r\n| --- | --- |\r\n| `code` | ~~strike~~ |'
+    const text = `before\r\n${table}\r\n\r\nafter`
+    const selected = apply(at(text, 'bold'), 'selectTable')
+
+    function setup(state: EditorState, writer: (source: string) => Promise<boolean>) {
+      const writeText = vi.fn(writer)
+      vi.stubGlobal('window', { $api: { clipboardWriteText: writeText } })
+      const view = {
+        get state() { return state },
+        dispatch: (spec: TransactionSpec) => { state = state.update(spec).state },
+        dom: { isConnected: true },
+        composing: false,
+      } as unknown as EditorView
+      return { view, writeText }
+    }
+
+    it('copies exact source and preserves the existing selection in the menu and keyboard paths', async () => {
+      const { view, writeText } = setup(selected, async () => true)
+      const event = new Event('copy', { cancelable: true }) as ClipboardEvent
+      expect(copySelectedTable(event, view)).toBe(true)
+      expect(event.defaultPrevented).toBe(true)
+      await nextTurn()
+      expect(writeText).toHaveBeenCalledWith(table)
+      expect(view.state.selection).toBe(selected.selection)
+      expect(toast.success).toHaveBeenCalledWith('已复制整个表格')
+
+      view.dispatch({ selection: EditorSelection.cursor(text.indexOf('bold')) })
+      const caret = view.state.selection
+      expect(copySelectedTable(new Event('copy') as ClipboardEvent, view)).toBe(false)
+      expect(runTableCommand(view, 'copyTable')).toBe(true)
+      await nextTurn()
+      expect(writeText).toHaveBeenCalledTimes(2)
+      expect(view.state.selection).toBe(caret)
+      expect(view.state.sliceDoc()).toBe(text)
+    })
+
+    it('cuts only after a successful native write and undoes it in one step', async () => {
+      const { view, writeText } = setup(selected, async () => true)
+      const event = new Event('cut', { cancelable: true }) as ClipboardEvent
+      expect(copySelectedTable(event, view)).toBe(true)
+      expect(event.defaultPrevented).toBe(true)
+      expect(view.state.sliceDoc()).toBe(text)
+      await nextTurn()
+      expect(writeText).toHaveBeenCalledWith(table)
+      expect(toast.success).toHaveBeenCalledWith('已剪切整个表格')
+      expect(view.state.sliceDoc()).toBe('before\r\n\r\nafter')
+      expect(undo(view)).toBe(true)
+      expect(view.state.sliceDoc()).toBe(text)
+      expect(view.state.selection.eq(selected.selection)).toBe(true)
+    })
+
+    it.each([false, true])('retains the source and reports clipboard failure (reject=%s)', async (reject) => {
+      const { view } = setup(selected, async () => {
+        if (reject) throw new Error('clipboard unavailable')
+        return false
+      })
+      expect(runTableCommand(view, 'cutTable')).toBe(true)
+      await nextTurn()
+      expect(view.state).toBe(selected)
+      expect(toast.error).toHaveBeenCalledWith('无法写入剪贴板，原表格已保留')
+      expect(toast.success).not.toHaveBeenCalled()
+    })
+
+    it.each(['move', 'edit', 'replace', 'detach'])('does not remove a stale target after %s', async (change) => {
+      const { view } = setup(selected, async () => true)
+      expect(runTableCommand(view, 'cutTable')).toBe(true)
+      if (change === 'move')
+        view.dispatch({ selection: EditorSelection.cursor(0) })
+      else if (change === 'edit')
+        view.dispatch({ changes: { from: 0, insert: 'x' } })
+      else if (change === 'replace')
+        view.dispatch({ selection: EditorSelection.range(selected.selection.main.to, selected.selection.main.from) })
+      else
+        Object.assign(view.dom, { isConnected: false })
+      const after = view.state
+      await nextTurn()
+      expect(view.state).toBe(after)
+      expect(view.state.sliceDoc()).toContain(table)
+      expect(toast.info).toHaveBeenCalledWith('表格已复制，原表格已保留')
+    })
+  })
+
+  it('marks every physical table line and clears the visual state for a partial selection', () => {
+    const selected = apply(at('| A | B |\n| -- | -- |\n| x | y |', 'x'), 'selectTable')
+    const collectClasses = (state: EditorState): string[] => {
+      const classes: string[] = []
+      const view = { state } as EditorView
+      for (const provider of state.facet(EditorView.decorations)) {
+        const decorations = typeof provider === 'function' ? provider(view) : provider
+        decorations.between(0, state.doc.length, (_from, _to, decoration) => {
+          if (typeof decoration.spec.class === 'string' && decoration.spec.class.includes('cm-lp-table-selected'))
+            classes.push(decoration.spec.class)
+        })
+      }
+      return classes
+    }
+    expect(collectClasses(selected)).toHaveLength(3)
+
+    const partial = selected.update({ selection: EditorSelection.range(selected.selection.main.from, selected.selection.main.to - 1) }).state
+    expect(tableContext(partial)?.selectedTable).toBe(false)
+    expect(collectClasses(partial)).toEqual([])
   })
 
   it('moves a selected block above and below its neighbor without merging paragraphs into the table', () => {

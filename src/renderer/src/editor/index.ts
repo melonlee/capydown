@@ -7,6 +7,7 @@
  */
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo } from '@codemirror/commands'
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search'
@@ -18,6 +19,7 @@ import { markdownHighlighting } from './highlight'
 import { linkAt, livePreview, type LivePreviewConfig, livePreviewConfig } from './live-preview'
 import { detectLineSeparator } from './markdown-utils'
 import { tabTableCell } from './table-editing'
+import { tablePointerRange } from './table-pointer'
 import { insertButton, pinInsertButton } from './insert-button'
 import { focusMode, ghostField, setGhost, typewriterMode } from './modes'
 
@@ -207,10 +209,10 @@ export class MarkdownEditor {
           contextmenu: (e, view) => {
             if (!opts.onContextMenu)
               return false
-            const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-            // 与 Typora 一致：右键点在选区外时先把光标移过去
+            const pos = tablePointerRange(view, e)?.head ?? view.posAtCoords({ x: e.clientX, y: e.clientY })
+            // 右键点在选区外时先把光标移到点击处。
             if (pos != null && !view.state.selection.ranges.some(r => r.from <= pos && r.to >= pos && !r.empty))
-              view.dispatch({ selection: EditorSelection.cursor(pos) })
+              view.dispatch({ selection: EditorSelection.cursor(pos), userEvent: 'select.pointer' })
             const el = e.target as HTMLElement
             const img = el.closest('.cm-lp-image')?.querySelector('img')
             const href = el.closest('[data-href]')?.getAttribute('data-href') || null
@@ -229,7 +231,7 @@ export class MarkdownEditor {
             const el = (e.target as HTMLElement).closest('[data-href]')
             let url = el?.getAttribute('data-href') || null
             if (!url) {
-              const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
+              const pos = tablePointerRange(view, e)?.head ?? view.posAtCoords({ x: e.clientX, y: e.clientY })
               url = pos == null ? null : linkAt(view.state, pos)
             }
             if (url) {
@@ -481,7 +483,7 @@ export class MarkdownEditor {
 /** 仅用于测试：用和编辑器相同的方式创建状态（含换行符处理） */
 export function createDocumentState(doc: string): EditorState {
   const sep = detectLineSeparator(doc)
-  return EditorState.create({
+  const state = EditorState.create({
     doc,
     extensions: [
       sep ? [EditorState.lineSeparator.of(sep), sep === '\n' ? [] : normalizeInsertedLineBreaks()] : [],
@@ -489,4 +491,7 @@ export function createDocumentState(doc: string): EditorState {
       livePreview(),
     ],
   })
+  // A headless state has no EditorView to finish the initial timed parse.
+  const parsed = ensureSyntaxTree(state, state.doc.length, 1000)
+  return parsed && parsed !== syntaxTree(state) ? state.update({}).state : state
 }

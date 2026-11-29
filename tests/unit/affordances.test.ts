@@ -167,7 +167,7 @@ describe('editor context menu', () => {
     expect(items.find(i => i.action === 'openLink')?.enabled).toBe(true)
     expect(items.find(i => i.command === 'table.insertRowBelow')?.enabled).toBe(true)
     expect(items.find(i => i.command === 'table.deleteRow')?.enabled).toBe(false)
-    expect(items.filter(i => i.command?.startsWith('table.'))).toHaveLength(14)
+    expect(items.filter(i => i.command?.startsWith('table.'))).toHaveLength(16)
   })
 
   it('builds the menu from the shared command table with platform accelerators', () => {

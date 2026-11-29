@@ -93,6 +93,20 @@ describe('editing rendered Markdown', () => {
     }
   })
 
+  it('restores later blocks when a selection shrinks back to its original anchor', () => {
+    const lines = ['before **bold**', '', '- [ ] same', '  - [ ] same', '', '<p><strong>after</strong></p>', '', 'end']
+    let state = createDocumentState(lines.join('\r\n'))
+    const index = state.facet(EditorView.decorations).findIndex(deco =>
+      typeof deco !== 'function' && RangeSet.eq([deco], [buildLivePreviewDecorations(state)]))
+    expect(index).toBeGreaterThanOrEqual(0)
+    const anchor = 2
+    for (const head of [state.doc.length, anchor, state.doc.length, state.doc.line(3).to]) {
+      state = state.update({ selection: { anchor, head } }).state
+      const actual = state.facet(EditorView.decorations)[index]
+      expect(typeof actual !== 'function' && RangeSet.eq([actual], [buildLivePreviewDecorations(state)])).toBe(true)
+    }
+  })
+
   it('reveals a destination when the caret or selection actually enters the URL', () => {
     const start = text.indexOf('https:')
     expect(hiddenAt(start)).not.toContain('](https://example.com)')

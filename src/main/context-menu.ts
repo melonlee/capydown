@@ -58,6 +58,13 @@ export function buildEditorContextMenu(ctx: EditorContext, target: WebContents):
 }
 
 export function registerEditorContextMenu() {
+  ipcMain.handle('clipboard:write-text', (_event, text: unknown) => {
+    if (typeof text !== 'string')
+      return false
+    clipboard.writeText(text)
+    return true
+  })
+
   ipcMain.handle('editor:context-menu', (event, raw: unknown) => {
     const ctx = sanitizeEditorContext(raw)
     if (!ctx)

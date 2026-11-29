@@ -64,9 +64,11 @@ export function typewriterMode(): Extension {
           return
         if (!update.docChanged && !update.selectionSet)
           return
-        if (update.transactions.some(tr => tr.isUserEvent('select.pointer')))
-          return
         cancelAnimationFrame(this.pending)
+        // A task can be clicked far from the caret. Keep that row under the
+        // pointer, including when a previous keystroke queued a scroll.
+        if (update.transactions.some(tr => tr.isUserEvent('select.pointer') || tr.isUserEvent('input.toggleTask')))
+          return
         const view = update.view
         this.pending = requestAnimationFrame(() => {
           view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) })

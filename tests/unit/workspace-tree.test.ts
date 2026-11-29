@@ -59,6 +59,27 @@ describe('workspace file tree', () => {
     expect(tree.isLoading).toBe(false)
   })
 
+  it('signals a successful reload when switching back to the already loaded workspace', async () => {
+    read.mockResolvedValueOnce([file('/A/old.md')])
+    const { tree, workspace } = await stores()
+    await tree.rootNodes()
+    const initialRevision = tree.readyWorkspaceRevision
+    const pendingB = deferred<FileNode[]>()
+    const pendingA = deferred<FileNode[]>()
+    read.mockReturnValueOnce(pendingB.promise).mockReturnValueOnce(pendingA.promise)
+
+    workspace.setCurrentWorkspace('/B')
+    workspace.setCurrentWorkspace('/A')
+    const currentLoad = tree.rootNodes()
+    pendingB.resolve([file('/B/other.md')])
+    pendingA.resolve([file('/A/current.md')])
+    await currentLoad
+
+    expect(tree.readyWorkspace).toBe('/A')
+    expect(tree.readyWorkspaceRevision).toBe(initialRevision + 1)
+    expect(tree.fileTree.map(node => node.path)).toEqual(['/A/current.md'])
+  })
+
   it('restores a deep file via its own ancestors and reads a folder once for overlapping requests', async () => {
     const levels: Record<string, FileNode[]> = {
       '/A': [file('/A/docs', 'folder'), file('/A/other', 'folder')],

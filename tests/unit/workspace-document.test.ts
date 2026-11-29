@@ -8,10 +8,11 @@ const { tree, wb, workspace, editor, store } = vi.hoisted(() => {
     editor,
     store: { editor, currentFileType: 'markdown', currentFilePath: '' },
     wb: { docPath: '', dirty: false, saving: false },
-    workspace: { currentWorkspaceId: 'A', setCurrentWorkspace: vi.fn(), closeCurrentWorkspace: vi.fn() },
+    workspace: { currentWorkspaceId: 'A', setCurrentWorkspace: vi.fn(() => true), closeCurrentWorkspace: vi.fn() },
     tree: {
       fileTree: [], currentWorkspacePath: '/A', selectNode: vi.fn(),
       readFileContent: vi.fn(), updateFileContent: vi.fn(), findNodeByPath: vi.fn(),
+      findPath: vi.fn(), loadChildren: vi.fn(),
     },
   }
 })
@@ -32,7 +33,12 @@ describe('workspace document navigation', () => {
     vi.clearAllMocks()
     vi.stubGlobal('ref', ref)
     vi.stubGlobal('useStorage', (_key: string, value: string[]) => ref(value))
-    vi.stubGlobal('localStorage', { setItem: vi.fn() })
+    vi.stubGlobal('localStorage', { getItem: vi.fn(() => null), setItem: vi.fn() })
+    vi.stubGlobal('toast', { error: vi.fn() })
+    tree.fileTree = []
+    tree.loadChildren.mockReset()
+    tree.readFileContent.mockReset()
+    tree.updateFileContent.mockReset()
     wb.docPath = '/A/current.md'
     wb.dirty = false
     wb.saving = false
@@ -65,7 +71,7 @@ describe('workspace document navigation', () => {
     editor.value = 'updated while saving'
     const second = doc.changeWorkspace('C')
     save.resolve('/A/current.md')
-    await Promise.all([first, second])
+    expect(await Promise.all([first, second])).toEqual([false, true])
     expect(tree.updateFileContent.mock.calls).toEqual([
       ['/A/current.md', 'current'],
       ['/A/current.md', 'updated while saving'],
@@ -81,9 +87,9 @@ describe('workspace document navigation', () => {
     tree.updateFileContent.mockReturnValueOnce(save.promise)
     wb.dirty = true
     const pending = doc.changeWorkspace('B')
-    await doc.changeWorkspace('A')
+    expect(await doc.changeWorkspace('A')).toBe(true)
     save.resolve('/A/current.md')
-    await pending
+    expect(await pending).toBe(false)
     expect(workspace.setCurrentWorkspace).not.toHaveBeenCalled()
     expect(wb.dirty).toBe(false)
   })
@@ -93,11 +99,52 @@ describe('workspace document navigation', () => {
     const doc = useDocument()
     tree.updateFileContent.mockResolvedValue('')
     wb.dirty = true
-    await doc.changeWorkspace('B')
-    await doc.changeWorkspace(null)
+    expect(await doc.changeWorkspace('B')).toBe(false)
+    expect(await doc.changeWorkspace(null)).toBe(false)
     expect(workspace.setCurrentWorkspace).not.toHaveBeenCalled()
     expect(workspace.closeCurrentWorkspace).not.toHaveBeenCalled()
     expect(wb.docPath).toBe('/A/current.md')
     expect(wb.dirty).toBe(true)
+    expect(toast.error).toHaveBeenCalledWith('无法保存当前文件，已取消切换工作区')
+  })
+
+  it('reports only the latest failed switch when requests overlap', async () => {
+    const { useDocument } = await import('../../src/renderer/src/composables/useDocument')
+    const doc = useDocument()
+    const save = deferred<string>()
+    tree.updateFileContent.mockReturnValue(save.promise)
+    wb.dirty = true
+    const first = doc.changeWorkspace('B')
+    const latest = doc.changeWorkspace('C')
+    save.resolve('')
+
+    expect(await Promise.all([first, latest])).toEqual([false, false])
+    expect(workspace.setCurrentWorkspace).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads the first nested markdown file by directory level in parallel', async () => {
+    const { useDocument } = await import('../../src/renderer/src/composables/useDocument')
+    const doc = useDocument()
+    const first = deferred<FileNode[]>()
+    const second = deferred<FileNode[]>()
+    tree.fileTree = [
+      { id: '/A/first', path: '/A/first', name: 'first', type: 'folder' },
+      { id: '/A/second', path: '/A/second', name: 'second', type: 'folder' },
+    ]
+    tree.loadChildren
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    tree.readFileContent.mockResolvedValue('nested')
+
+    const opening = doc.openInitial()
+    await Promise.resolve()
+    expect(tree.loadChildren.mock.calls.map(([node]) => node.path)).toEqual(['/A/first', '/A/second'])
+
+    first.resolve([file('/A/first/deep.md')])
+    second.resolve([file('/A/second/other.md')])
+    await opening
+    expect(wb.docPath).toBe('/A/first/deep.md')
+    expect(editor.value).toBe('nested')
   })
 })

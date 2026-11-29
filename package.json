@@ -2,8 +2,8 @@
   "type": "module",
   "name": "capydown",
   "productName": "Capydown",
-  "version": "0.6.0",
-  "description": "给公众号作者的 Markdown 桌面编辑器。把一瞬，写成很久。",
+  "version": "0.7.0",
+  "description": "给公众号作者的 Markdown 桌面编辑器。文字落下，时光便有了回声。",
   "main": "./out/main/index.cjs",
   "author": "melonlee",
   "scripts": {
@@ -83,6 +83,7 @@
     "front-matter": "^4.0.2",
     "github-slugger": "^2.0.0",
     "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
     "juice": "^11.0.0",
     "less": "^4.2.2",
     "lucide-vue-next": "^0.473.0",
@@ -131,11 +132,5 @@
   "bugs": {
     "url": "https://github.com/melonlee/capydown/issues"
   },
-  "license": "MIT",
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron",
-      "esbuild"
-    ]
-  }
+  "license": "MIT"
 }

@@ -56,6 +56,7 @@ interface CapydownAPI {
   openPdfExternally: (filePath: string) => Promise<boolean>
 
   // 窗口管理 API
+  clipboardWriteText: (text: string) => Promise<boolean>
   setWindowTitle: (title: string) => Promise<void>
   updateMenuState: (state: Record<string, unknown>) => void
   showEditorContextMenu: (ctx: import('../shared/context-menu').EditorContext) => Promise<boolean>

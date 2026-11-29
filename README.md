@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/brand/banner.png" alt="Capydown — 把一瞬，写成很久。" width="100%">
+<img src="docs/assets/brand/banner.png" alt="Capydown — 文字落下，时光便有了回声。" width="100%">
 
 <p><b>给公众号作者的 Markdown 桌面编辑器</b></p>
 

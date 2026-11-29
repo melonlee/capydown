@@ -1,8 +1,10 @@
-ignoredBuiltDependencies:
-  - core-js
-  - dtrace-provider
-  - electron
-  - esbuild
-  - simple-git-hooks
-  - spawn-sync
-  - vue-demi
+allowBuilds:
+  core-js: false
+  cos-js-sdk-v5: false
+  dtrace-provider: false
+  electron: true
+  esbuild: true
+  simple-git-hooks: false
+  spawn-sync: false
+  unrs-resolver: false
+  vue-demi: false

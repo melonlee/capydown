@@ -167,21 +167,33 @@ export function useDocument() {
     const lastNode = last && await fileTree.findPath(last)
     if (lastNode && await loadNode(lastNode, request))
       return
-    const queue = [...fileTree.fileTree]
-    // 优先打开根目录下的文章，只有没有文章时才逐层查找。
-    let first = queue.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
-    for (let i = 0; !first && i < queue.length && request === navigation; i++) {
-      if (queue[i].type !== 'folder')
-        continue
-      const children = await fileTree.loadChildren(queue[i], false)
-      first = children.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
-      for (const child of children) {
-        if (child.type === 'folder')
-          queue.push(child)
+    // 优先打开根目录下的文章，没有文章时按层级并行查找，避免深目录逐个等待。
+    let level = [...fileTree.fileTree]
+    while (request === navigation) {
+      const first = level.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
+      if (first) {
+        await loadNode(first, request)
+        return
       }
+      const folders = level.filter(n => n.type === 'folder')
+      if (!folders.length)
+        return
+      const nextLevel: FileNode[] = []
+      for (let offset = 0; offset < folders.length && request === navigation;) {
+        const batch = folders.slice(offset, offset + 8)
+        offset += batch.length
+        const levels = await Promise.all(batch.map(folder => fileTree.loadChildren(folder, false)))
+        for (const children of levels) {
+          const first = children.find(n => n.type === 'file' && fileTypeOf(n.name) === 'markdown')
+          if (first) {
+            await loadNode(first, request)
+            return
+          }
+          nextLevel.push(...children)
+        }
+      }
+      level = nextLevel
     }
-    if (first)
-      await loadNode(first, request)
   }
 
   async function changeWorkspace(id: string | null) {
@@ -189,17 +201,21 @@ export function useDocument() {
       // 保存期间重新选择原工作区，取消之前尚未生效的切换。
       if (navigation === pendingWorkspaceChange)
         ++navigation
-      return
+      return true
     }
     const request = ++navigation
     pendingWorkspaceChange = request
     try {
-      if (wb.dirty && !await flushSave()) return
-      if (request !== navigation) return
+      if (wb.dirty && !await flushSave()) {
+        if (request === navigation)
+          toast.error('无法保存当前文件，已取消切换工作区')
+        return false
+      }
+      if (request !== navigation) return false
       if (id)
-        workspace.setCurrentWorkspace(id)
-      else
-        workspace.closeCurrentWorkspace()
+        return !!workspace.setCurrentWorkspace(id)
+      workspace.closeCurrentWorkspace()
+      return true
     }
     finally {
       if (pendingWorkspaceChange === request)

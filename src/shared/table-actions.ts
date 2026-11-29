@@ -1,4 +1,6 @@
 export const TABLE_LABELS = {
+  copyTable: '复制整个表格',
+  cutTable: '剪切整个表格',
   selectTable: '选中整个表格',
   insertRowAbove: '在上方插入行',
   insertRowBelow: '在下方插入行',
@@ -19,7 +21,7 @@ export type TableCommand = keyof typeof TABLE_LABELS
 export type TableAvailability = Record<TableCommand, boolean>
 
 export const TABLE_MENU_GROUPS: { label?: string, actions: TableCommand[] }[] = [
-  { actions: ['selectTable'] },
+  { actions: ['copyTable', 'cutTable', 'selectTable'] },
   { label: '行操作', actions: ['insertRowAbove', 'insertRowBelow', 'moveRowUp', 'moveRowDown', 'deleteRow'] },
   { label: '列操作', actions: ['insertColumnLeft', 'insertColumnRight', 'moveColumnLeft', 'moveColumnRight', 'deleteColumn'] },
   { actions: ['moveTableUp', 'moveTableDown', 'deleteTable'] },

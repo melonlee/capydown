@@ -1,9 +1,10 @@
 import { isolateHistory } from '@codemirror/commands'
 import { syntaxTree } from '@codemirror/language'
-import { EditorSelection, type EditorState, Prec, Text, type TransactionSpec } from '@codemirror/state'
+import { EditorSelection, type EditorState, Prec, Text, type Range, type TransactionSpec } from '@codemirror/state'
 import { Decoration, EditorView, keymap } from '@codemirror/view'
 import type { TableAvailability, TableCommand } from '../../../shared/table-actions'
-import { frontMatterLength } from './markdown-utils'
+import { toast } from '../utils/toast'
+import { escapeCellText, frontMatterLength } from './markdown-utils'
 
 export type { TableCommand } from '../../../shared/table-actions'
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode']
@@ -118,6 +119,8 @@ function activeTable(state: EditorState): ActiveTable | null {
     table, delimiter, header, from: first.from, to: last.to, row, column, rowCount, columnCount, selectedTable,
     can: {
       selectTable: !selectedTable,
+      copyTable: true,
+      cutTable: editable,
       deleteTable: editable,
       insertRowAbove: cell,
       insertRowBelow: cell,
@@ -243,6 +246,10 @@ function structuralEdit(state: EditorState, at: ActiveTable, command: TableComma
       frame(rows[0])
     }
   }
+  return replaceTable(at, rows, separator, row, column)
+}
+
+function replaceTable(at: ActiveTable, rows: Row[], separator: Row, row: number, column: number): TransactionSpec {
   const physical = [rows[0], separator, ...rows.slice(1)]
   const insert = Text.of(physical.map(rowText))
   const dest = rows[row]
@@ -253,6 +260,52 @@ function structuralEdit(state: EditorState, at: ActiveTable, command: TableComma
   const beforeCell = dest.values.slice(0, target).reduce((n, v) => n + v.length + 1, 0)
   const pos = at.from + physicalLine.from + dest.prefix.length + dest.left.length + beforeCell + padding
   return { changes: { from: at.from, to: at.to, insert }, selection: EditorSelection.cursor(pos) }
+}
+
+/** A rectangular selection tiles the source from its upper-left corner.
+ * A grid pasted at a caret keeps the full clipboard data, growing as needed. */
+export function pasteTableCells(
+  state: EditorState, values: string[][],
+  range?: { top: number, bottom: number, left: number, right: number },
+): TransactionSpec | null {
+  const at = activeTable(state)
+  if (!at || at.selectedTable || state.readOnly || !values.length)
+    return null
+  const top = range?.top ?? at.row
+  const left = range?.left ?? at.column
+  const sourceWidth = values.reduce((width, line) => Math.max(width, line.length), 1)
+  const bottom = range?.bottom ?? top + values.length - 1
+  const right = range?.right ?? left + sourceWidth - 1
+  const rows = [at.header, ...at.table.getChildren('TableRow')].map(node => readRow(state, node))
+  const separator = readRow(state, at.delimiter)
+  const width = Math.max(right + 1, at.columnCount)
+  if (width > at.columnCount) {
+    for (const row of rows) {
+      if (row.values.length >= at.columnCount) {
+        const surplus = row.values.splice(at.columnCount)
+        pad(row, width)
+        row.values = row.values.concat(surplus)
+        frame(row)
+      }
+    }
+    while (separator.values.length < width) separator.values.push(' --- ')
+  }
+  while (rows.length <= bottom)
+    rows.push({ prefix: separator.prefix, left: '|', values: Array<string>(width).fill('  '), right: '|', suffix: '' })
+  for (let rowIndex = top; rowIndex <= bottom; rowIndex++) {
+    const row = rows[rowIndex]
+    const line = values[(rowIndex - top) % values.length]
+    pad(row, right + 1)
+    for (let column = left; column <= right; column++) {
+      const field = row.values[column]
+      const old = field.trim()
+      const start = old ? field.indexOf(old) : Math.floor(field.length / 2)
+      const value = escapeCellText(line[(column - left) % sourceWidth] ?? '')
+      row.values[column] = field.slice(0, start) + value + field.slice(start + old.length)
+    }
+    frame(row)
+  }
+  return { ...replaceTable(at, rows, separator, top, left), userEvent: 'input.paste' }
 }
 
 function removeTable(state: EditorState, at: ActiveTable): TransactionSpec {
@@ -316,6 +369,8 @@ export function tableCommandSpec(state: EditorState, command: TableCommand): Tra
   const at = activeTable(state)
   if (!at?.can[command])
     return null
+  if (command === 'copyTable' || command === 'cutTable')
+    return null
   if (command === 'selectTable')
     return { selection: EditorSelection.range(at.from, at.to), scrollIntoView: true }
   let edit: TransactionSpec
@@ -326,6 +381,8 @@ export function tableCommandSpec(state: EditorState, command: TableCommand): Tra
 }
 
 export function runTableCommand(view: EditorView, command: TableCommand): boolean {
+  if (command === 'copyTable' || command === 'cutTable')
+    return copyOrCutTable(view, command)
   const spec = !view.composing && tableCommandSpec(view.state, command)
   if (!spec)
     return false
@@ -334,15 +391,73 @@ export function runTableCommand(view: EditorView, command: TableCommand): boolea
   return true
 }
 
+function copyOrCutTable(view: EditorView, command: 'copyTable' | 'cutTable'): boolean {
+  const state = view.state
+  const context = tableContext(state)
+  if (!context?.can[command] || view.composing)
+    return false
+
+  const source = state.sliceDoc(context.from, context.to)
+  void write()
+  return true
+
+  async function write(): Promise<void> {
+    let written = false
+    try {
+      written = await window.$api.clipboardWriteText(source)
+    }
+    catch {
+      // A failed desktop clipboard write must never consume a cut selection.
+    }
+    if (!written) {
+      toast.error(command === 'cutTable' ? '无法写入剪贴板，原表格已保留' : '复制失败，无法写入剪贴板')
+      return
+    }
+    if (command === 'copyTable') {
+      toast.success('已复制整个表格')
+      return
+    }
+    // Transactions can update parsing and decorations while the IPC is in flight.
+    // Remove the source only while its document and exact selection still match.
+    const current = view.state
+    const removal = current.doc === state.doc && current.selection === state.selection && view.dom.isConnected && !view.composing
+      ? tableCommandSpec(current, 'deleteTable')
+      : null
+    if (!removal) {
+      toast.info('表格已复制，原表格已保留')
+      return
+    }
+    view.dispatch({ ...removal, userEvent: 'delete.cut' })
+    toast.success('已剪切整个表格')
+  }
+}
+
+/** Keyboard shortcuts and native Edit menus arrive as DOM clipboard events. */
+export function copySelectedTable(event: ClipboardEvent, view: EditorView): boolean {
+  if (view.state.selection.main.empty || !tableContext(view.state)?.selectedTable)
+    return false
+  const handled = copyOrCutTable(view, event.type === 'cut' ? 'cutTable' : 'copyTable')
+  if (handled)
+    event.preventDefault()
+  return handled
+}
+
 function deleteSelected(view: EditorView): boolean {
   return !view.state.selection.main.empty && !!tableContext(view.state)?.selectedTable && runTableCommand(view, 'deleteTable')
 }
 
 export const tableSelectionExtension = [
   Prec.highest(keymap.of([{ key: 'Delete', run: deleteSelected }, { key: 'Backspace', run: deleteSelected }])),
+  EditorView.domEventHandlers({ copy: copySelectedTable, cut: copySelectedTable }),
   EditorView.decorations.of((view) => {
     if (view.state.selection.main.empty) return Decoration.none
     const context = tableContext(view.state)
-    return context?.selectedTable ? Decoration.set([Decoration.line({ class: 'cm-lp-table-selected' }).range(context.from)]) : Decoration.none
+    if (!context?.selectedTable)
+      return Decoration.none
+    const selected = Decoration.line({ class: 'cm-lp-table-selected' })
+    const lines: Range<Decoration>[] = []
+    for (let number = view.state.doc.lineAt(context.from).number; number <= view.state.doc.lineAt(context.to).number; number++)
+      lines.push(selected.range(view.state.doc.line(number).from))
+    return Decoration.set(lines)
   }),
 ]

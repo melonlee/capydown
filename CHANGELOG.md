@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.7.0] - 2026-11-29
+
+- HTML 正文可以在渲染后的段落和单元格里直接修改。输入中文、粘贴、跨格式选词和撤销时保留标签。支持在空单元格和合并单元格里定位输入，修改标签或属性仍可切换到源码模式。
+- Markdown 表格的操作集中到左上角。点一下即可选中整表并复制、剪切、移动或删除；展开行号或列号可调整对应的行列。复制会保留选区，剪切后可一次撤销。
+- 修复从表格拖到正文时选区卡在单元格、按住 Shift 点击时丢失起点，以及连续勾选任务时改到其他行的问题。打字机模式下点击任务框也会保持阅读位置。
+- 加快多层工作区查找首篇文章的速度，修复快速切换或重新打开同一工作区时偶尔显示旧文件树的问题。
+- 启动页、README 和官网采用新标语「文字落下，时光便有了回声。」。
+
 ## [0.6.0] - 2026-11-28
 
 - 在 Markdown 表格中直接输入和修改带格式的文字。用 Tab 和 Shift+Tab 换格，打开标题栏或右键的「表格」菜单可增删、移动行列，也可以选中、移动或删除整张表格。结构操作可撤销。
@@ -193,6 +201,7 @@ LazyBox · 懒排 改名为 **懒得排 · Slothdown**，换上一只黑白树�
 - 图床上传：GitHub、阿里云 OSS、腾讯云 COS、七牛云、MinIO、Cloudflare R2 等
 - 一键复制为公众号格式或 HTML，导出 Markdown / HTML
 
+[0.7.0]: https://github.com/melonlee/capydown/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/melonlee/capydown/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/melonlee/capydown/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/melonlee/capydown/compare/v0.4.0...v0.4.1

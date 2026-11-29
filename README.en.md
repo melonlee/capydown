@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/assets/brand/banner.png" alt="Capydown — A moment, kept in words." width="100%">
+<img src="docs/assets/brand/banner.png" alt="Capydown — Words find an echo in time." width="100%">
 
-<p><b>A moment, kept in words.</b></p>
+<p><b>Words find an echo in time.</b></p>
 
 <p>A desktop Markdown editor for WeChat Official Account writers. Keep your drafts in your own folders, from the first line to the finished article. When it’s ready, copy it to WeChat or export a PDF or Word document.</p>
 

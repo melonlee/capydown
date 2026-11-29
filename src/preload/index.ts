@@ -78,6 +78,7 @@ const api = {
       linkUrl: typeof ctx.linkUrl === 'string' ? ctx.linkUrl : null,
       imageUrl: typeof ctx.imageUrl === 'string' ? ctx.imageUrl : null,
     }),
+  clipboardWriteText: (text: string) => ipcRenderer.invoke('clipboard:write-text', text),
   /** 记录当前主题的窗口底色（下次启动的 BrowserWindow.backgroundColor） */
   setBootTheme: (theme: 'light' | 'paper' | 'dark') =>
     ipcRenderer.send('app:set-boot-theme', theme),
